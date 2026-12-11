@@ -1,0 +1,34 @@
+# Language support and limitations
+
+NoCodeComments uses conservative lexical scanning. It is not a compiler, AST transformer, or full language parser. A profile describes comment delimiters and protected literal forms; it does not promise complete grammar support.
+
+## Profiles
+
+| Profile | Line comments | Block comments | Protected literals |
+| --- | --- | --- | --- |
+| JavaScript / TypeScript | \`//\` | \`/* ... */\` | quoted strings, templates and heuristic regex literals |
+| Java, C, C++, C#, Go, Rust, Swift, Kotlin, Scala, Dart, Groovy, D, Solidity | \`//\` | \`/* ... */\` | single/double quotes |
+| Python, Ruby, Perl, R, Shell, PowerShell, YAML, Dockerfile, Elixir | \`#\` or language-specific | profile-dependent | single/double quotes; Python triple strings |
+| CSS, HTML, XML, JSONC | profile-dependent | CSS/JSONC block comments; HTML/XML markup comments | quoted strings |
+| SQL, Lua, Haskell, Julia, Nim, MATLAB, Fortran, Lisp, Erlang, Prolog, Pascal, Visual Basic, Batch, Assembly, COBOL | profile-specific | profile-specific | configured quoted strings |
+
+The canonical profile list lives in \`src/languages.js\`. Tests identify a representative fixture for each registered profile. The generic profile is best-effort only.
+
+## Python strings
+
+Raw, byte, Unicode and formatted string prefixes are scanned by preserving the prefix characters and then consuming the quoted literal. The scanner protects literal portions of f-strings but does not parse Python expressions embedded inside f-strings. Avoid using it on f-strings whose expression sections contain comment-like syntax or complex nested grammar.
+
+## JavaScript and TypeScript
+
+Regex-literal detection is heuristic. Ambiguous slash expressions, newer syntax, decorators, JSX edge cases and TypeScript-specific grammar may require explicit review. Use representative tests before relying on transformations in production.
+
+## File processing safety
+
+The CLI writes to a separate output by default. Directory mode preserves relative paths and never writes into the source tree. Symlinks are not traversed; files containing NUL bytes are treated as binary and skipped with an error. In-place mode is explicit and creates a sibling \`.bak\` copy; an existing backup prevents replacement.
+
+Run \`npm test\` for regression tests. Run \`npm run benchmark\` for repeatable local scanner measurements. Benchmark numbers are environment-specific and are not release performance claims.
+
+
+## Large browser inputs
+
+The browser worker uses an initial 1,000,000-character cutoff, matching the large-input size included in the repeatable benchmark workload. It is terminated when a newer edit arrives; smaller inputs stay on the synchronous path. Worker failures fall back to the synchronous implementation, and the input remains in the editor. Re-run the benchmark on representative devices before changing the cutoff.

@@ -1,0 +1,143 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, readFile, writeFile, stat, chmod, readdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+
+const cli=join(process.cwd(),'bin/nocodecomments.js');
+async function fixture(run) {
+  const root=await mkdtemp(join(tmpdir(),'nocodecomments-'));
+  try { await run(root); } finally { await import('node:fs/promises').then(fs=>fs.rm(root,{recursive:true,force:true})); }
+}
+function command(args,cwd,input) {
+  return spawnSync(process.execPath,[cli,...args],{cwd,encoding:'utf8',input});
+}
+
+test('CLI prints help and version without input',()=> {
+  assert.match(command(['--help']).stdout,/Usage:/);
+  assert.equal(command(['--version']).stdout.trim(),'2.1.0');
+});
+test('CLI transforms a file to a separate extension-preserving output',async()=>fixture(async root=>{
+  const input=join(root,'sample.js');
+  await writeFile(input,'const url=\"https://host//path\"; // remove\n');
+  const result=command([input],root);
+  assert.equal(result.status,0);
+  assert.equal(await readFile(join(root,'sample.stripped.js'),'utf8'),'const url=\"https://host//path\"; \n');
+  assert.match(await readFile(input,'utf8'),/remove/);
+}));
+test('CLI sends stdin output only to stdout',()=>{
+  const result=command(['--language','javascript'],tmpdir(),'const x=1; // remove\n');
+  assert.equal(result.status,0);
+  assert.equal(result.stdout,'const x=1; \n');
+  assert.equal(result.stderr,'');
+});
+test('CLI refuses in-place writes unless an explicit flag creates a backup',async()=>fixture(async root=>{
+  const input=join(root,'sample.py');
+  await writeFile(input,'value = 1 # remove\n');
+  const normal = command([input],root);
+  assert.equal(normal.status,0,normal.stderr);
+  assert.match(await readFile(input,'utf8'),/# remove/);
+  assert.match(await readFile(join(root,'sample.stripped.py'),'utf8'),/value = 1/);
+  assert.equal(command(['--in-place',input],root).status,0);
+  assert.match(await readFile(input,'utf8'),/value = 1/);
+  assert.match(await readFile(input+'.bak','utf8'),/# remove/);
+}));
+test('CLI dry run leaves source and destination untouched',async()=>fixture(async root=>{
+  const input=join(root,'sample.js');
+  await writeFile(input,'const x=1; // remove\n');
+  const result=command(['--dry-run',input],root);
+  assert.equal(result.status,0);
+  await assert.rejects(stat(join(root,'sample.stripped.js')));
+  assert.match(result.stderr,/Would process/);
+}));
+test('directory processing preserves nested paths and ignores unsupported files',async()=>fixture(async root=>{
+  const source=join(root,'source'),dest=join(root,'output');
+  await mkdir(join(source,'nested'),{recursive:true});
+  await writeFile(join(source,'nested','a.js'),'const a=1; // remove\n');
+  await writeFile(join(source,'notes.txt'),'plain text // untouched');
+  const result=command(['--dir',source,'--output-dir',dest],root);
+  assert.equal(result.status,0,result.stderr);
+  assert.equal(await readFile(join(dest,'nested','a.js'),'utf8'),'const a=1; \n');
+  await assert.rejects(stat(join(dest,'notes.txt')));
+  assert.match(await readFile(join(source,'nested','a.js'),'utf8'),/remove/);
+}));
+test('include, exclude, nested ignore files and negation are applied',async()=>fixture(async root=>{
+  const source=join(root,'source'),dest=join(root,'output');
+  await mkdir(join(source,'src'),{recursive:true});
+  await writeFile(join(source,'.nocodecommentsignore'),'*.generated.js\n');
+  await writeFile(join(source,'src','.nocodecommentsignore'),'skip.js\n!keep.js\n');
+  for(const name of ['one.js','two.generated.js']) await writeFile(join(source,name),'const x=1; // remove\n');
+  for(const name of ['skip.js','keep.js','other.ts']) await writeFile(join(source,'src',name),'const x=1; // remove\n');
+  const result=command(['--dir',source,'--output-dir',dest,'--include','**/*.*','--exclude','**/other.ts'],root);
+  assert.equal(result.status,0,result.stderr);
+  await assert.rejects(stat(join(dest,'two.generated.js')));
+  await assert.rejects(stat(join(dest,'src','skip.js')));
+  assert.ok(await stat(join(dest,'src','keep.js')));
+  await assert.rejects(stat(join(dest,'src','other.ts')));
+}));
+test('configuration defaults are overridden by explicit CLI language',async()=>fixture(async root=>{
+  await writeFile(join(root,'.nocodecomments.json'),JSON.stringify({version:1,language:'python',include:['*.py']}));
+  const input=join(root,'sample.js');
+  await writeFile(input,'const value=1; // keep\n');
+  const result=command(['--language','javascript','--output',join(root,'out.js'),input],root);
+  assert.equal(result.status,0,result.stderr);
+  assert.equal(await readFile(join(root,'out.js'),'utf8'),'const value=1; \n');
+}));
+test('CLI uses stable argument and I/O exit codes',async()=>fixture(async root=>{
+  assert.equal(command(['--not-a-real-option'],root).status,2);
+  await mkdir(join(root,'source'));
+  assert.equal(command(['--dir',join(root,'source')],root).status,2);
+  assert.equal(command([join(root,'missing.js')],root).status,3);
+}));
+
+test('CLI refuses source-overlapping destinations and preserves file timestamps',async()=>fixture(async root=>{
+  const source=join(root,'source'), input=join(source,'sample.js');
+  await mkdir(source,{recursive:true});
+  await writeFile(input,'const x=1; // remove\n');
+  const earlier=new Date('2020-01-02T03:04:05.000Z');
+  const fs=await import('node:fs/promises');
+  await fs.utimes(input,earlier,earlier);
+  const sameDirectory=command(['--dir',source,'--output-dir',source],root);
+  assert.equal(sameDirectory.status,2);
+  const output=join(root,'clean.js');
+  const result=command(['--output',output,input],root);
+  assert.equal(result.status,0,result.stderr);
+  const sourceStat=await stat(input), outputStat=await stat(output);
+  assert.ok(Math.abs(sourceStat.mtimeMs-outputStat.mtimeMs)<1500);
+}));
+
+test('CLI include and exclude options override config defaults',async()=>fixture(async root=>{
+  const source=join(root,'source'),dest=join(root,'output');
+  await mkdir(source,{recursive:true});
+  await writeFile(join(root,'.nocodecomments.json'),JSON.stringify({version:1,include:['*.py'],exclude:['*.js']}));
+  await writeFile(join(source,'keep.js'),'const x=1; // remove\n');
+  await writeFile(join(source,'skip.py'),'value=1 # remove\n');
+  const result=command(['--dir',source,'--output-dir',dest,'--include','*.js','--exclude','*.generated.js'],root);
+  assert.equal(result.status,0,result.stderr);
+  assert.ok(await stat(join(dest,'keep.js')));
+  await assert.rejects(stat(join(dest,'skip.py')));
+}));
+
+test('CLI refuses binary files and does not follow symbolic links',async()=>fixture(async root=>{
+  const input=join(root,'binary.js');
+  await writeFile(input,Buffer.from([0,1,2]));
+  assert.equal(command([input],root).status,3);
+  const target=join(root,'target.js');
+  const link=join(root,'link.js');
+  await writeFile(target,'const x=1; // remove\n');
+  try {
+    await (await import('node:fs/promises')).symlink(target,link);
+    assert.equal(command([link],root).status,3);
+  } catch (error) {
+    if (!['EPERM','EACCES','ENOTSUP','UNKNOWN'].includes(error.code)) throw error;
+  }
+}));
+test('CLI preserves executable permission bits on output',async()=>fixture(async root=>{
+  const input=join(root,'run.sh'),output=join(root,'clean.sh');
+  await writeFile(input,'echo ok # remove\n');
+  await chmod(input,0o755);
+  const result=command(['--output',output,input],root);
+  assert.equal(result.status,0,result.stderr);
+  assert.equal((await stat(output)).mode&0o111,(await stat(input)).mode&0o111);
+}));

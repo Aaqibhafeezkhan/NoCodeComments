@@ -1,8 +1,16 @@
 {
   "name": "nocodecomments",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "type": "module",
-  "scripts": { "test": "node --test" },
-  "engines": { "node": ">=20" }
+  "scripts": {
+    "test": "node --test && node --test test/worker.test.js",
+    "benchmark": "node bench/benchmark.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "nocodecomments": "bin/nocodecomments.js"
+  }
 }
