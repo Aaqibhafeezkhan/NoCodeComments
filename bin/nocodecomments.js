@@ -1,0 +1,269 @@
+#!/usr/bin/env node
+import { readFile, writeFile, mkdir, readdir, stat, lstat, chmod, copyFile, rename, unlink, utimes } from 'node:fs/promises';
+import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
+import { stripComments } from '../src/comment-stripper.js';
+import { detectLanguageByFilename } from '../src/languages.js';
+
+const VERSION = '2.1.0';
+const EXIT = { success: 0, arguments: 2, io: 3, processing: 4 };
+const HELP = `NoCodeComments ${VERSION}
+
+Usage:
+  nocodecomments [options] [input-file]
+  nocodecomments --dir <source-dir> --output-dir <destination-dir> [options]
+  nocodecomments < input.js
+
+Options:
+  -l, --language <name>       Select a language profile
+  -o, --output <file>         Write a file to this path
+      --dir <directory>       Process a directory recursively
+      --output-dir <directory> Destination for directory processing
+      --include <pattern>     Include matching paths (repeatable)
+      --exclude <pattern>     Exclude matching paths (repeatable)
+      --ignore-file <name>    Ignore file name (default .nocodecommentsignore)
+      --config <file>         Read a versioned JSON config
+      --in-place              Replace one input file after creating a .bak backup
+      --dry-run               Report planned files without writing output
+  -h, --help                  Show this help
+  -v, --version               Show the version
+
+Patterns support *, ?, and **. Excludes take precedence over includes.
+The default file output is <name>.stripped<extension>. Directory sources are never modified.
+`;
+
+function parseArgs(argv) {
+  const options = { include: [], exclude: [], ignoreFile: '.nocodecommentsignore' };
+  const values = new Map([['-l','language'],['--language','language'],['-o','output'],['--output','output'],['--dir','dir'],['--output-dir','outputDir'],['--include','include'],['--exclude','exclude'],['--ignore-file','ignoreFile'],['--config','config']]);
+  for (let i=0;i<argv.length;i+=1) {
+    const arg=argv[i];
+    if (arg==='--help'||arg==='-h') { options.help=true; continue; }
+    if (arg==='--version'||arg==='-v') { options.version=true; continue; }
+    if (arg==='--dry-run') { options.dryRun=true; continue; }
+    if (arg==='--in-place') { options.inPlace=true; continue; }
+    if (values.has(arg)) {
+      const key=values.get(arg), value=argv[++i];
+      if (!value || value.startsWith('--')) throw new Error(`Missing value for ${arg}`);
+      if (key==='include'||key==='exclude') options[key].push(value); else options[key]=value;
+      continue;
+    }
+    if (arg.startsWith('-')) throw new Error(`Unknown option: ${arg}`);
+    if (options.input) throw new Error('Only one input file may be supplied');
+    options.input=arg;
+  }
+  return options;
+}
+
+function globRegex(pattern) {
+  const slash = String.fromCharCode(92);
+  const normalized = pattern.replaceAll(slash, '/').replace(/^\.\//, '');
+  const specials = '.+^$(){}|[]';
+  let source = '^';
+  for (let index = 0; index < normalized.length; index += 1) {
+    const character = normalized[index];
+    if (character === '*' && normalized[index + 1] === '*') {
+      index += 1;
+      if (normalized[index + 1] === '/') {
+        index += 1;
+        source += '(?:.*/)?';
+      } else {
+        source += '.*';
+      }
+    } else if (character === '*') {
+      source += '[^/]*';
+    } else if (character === '?') {
+      source += '[^/]';
+    } else {
+      source += specials.includes(character) ? slash + character : character;
+    }
+  }
+  return new RegExp(source + '$');
+}
+
+function matchesAny(path, patterns) {
+  return patterns.some(pattern=>globRegex(pattern).test(path));
+}
+
+
+async function loadConfig(file) {
+  if(!file) {
+    const candidate=resolve('.nocodecomments.json');
+    try { return JSON.parse(await readFile(candidate,'utf8')); } catch(error) { if(error.code==='ENOENT') return {}; throw new Error(`Invalid .nocodecomments.json: ${error.message}`); }
+  }
+  return JSON.parse(await readFile(resolve(file),'utf8'));
+}
+
+function mergeOptions(cli, config) {
+  if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('Configuration must be a JSON object');
+  if(config.version!==undefined&&config.version!==1) throw new Error('Config version must be 1');
+  const allowed=['language','include','exclude','ignoreFile'];
+  for(const key of Object.keys(config)) if(!allowed.includes(key)&&key!=='version') throw new Error(`Unknown config key: ${key}`);
+  for (const key of ['include','exclude']) {
+    if (config[key] !== undefined && (!Array.isArray(config[key]) || config[key].some(value => typeof value !== 'string'))) {
+      throw new Error('Config ' + key + ' must be an array of strings');
+    }
+  }
+  if (config.language !== undefined && (typeof config.language !== 'string' || !config.language.trim())) {
+    throw new Error('Config language must be a non-empty string');
+  }
+  if (config.ignoreFile !== undefined && (typeof config.ignoreFile !== 'string' || !config.ignoreFile.trim())) {
+    throw new Error('Config ignoreFile must be a non-empty string');
+  }
+  const merged={...config,...cli};
+  merged.include=cli.include.length?cli.include:(config.include||[]);
+  merged.exclude=cli.exclude.length?cli.exclude:(config.exclude||[]);
+  if(cli.ignoreFile==='.nocodecommentsignore'&&config.ignoreFile) merged.ignoreFile=config.ignoreFile;
+  for(const key of ['include','exclude']) if(!Array.isArray(merged[key])||merged[key].some(x=>typeof x!=='string')) throw new Error(`Config ${key} must be an array of strings`);
+  return merged;
+}
+
+async function walk(root, current=root, results=[]) {
+  const entries=await readdir(current,{withFileTypes:true});
+  for(const entry of entries) {
+    const full=join(current,entry.name);
+    if(entry.isSymbolicLink()) continue;
+    if(entry.isDirectory()) await walk(root,full,results);
+    else if(entry.isFile()) results.push(full);
+  }
+  return results;
+}
+
+async function readIgnoreRules(root, filePath, ignoreName) {
+  const rootRelative=relative(root,dirname(filePath));
+  const parts=rootRelative?rootRelative.split(sep):[];
+  let current=root, rules=[];
+  for(const part of [...parts,basename(filePath)]) {
+    const ignorePath=join(current,ignoreName);
+    try { const text=await readFile(ignorePath,'utf8'); rules.push({base:current,text}); } catch(error) { if(error.code!=='ENOENT') throw error; }
+    current=join(current,part);
+  }
+  return rules;
+}
+
+function isIgnoredByRules(file, root, rules) {
+  const relativePath = relative(root, file).split(sep).join('/');
+  let ignored = false;
+  for (const rule of rules) {
+    const base = relative(root, rule.base).split(sep).join('/');
+    const scoped = base ? relativePath.slice(base.length).replace(/^\//, '') : relativePath;
+    for (const raw of rule.text.split(/\r?\n/).map(line => line.trim()).filter(line => line && !line.startsWith('#'))) {
+      const negate = raw.startsWith('!');
+      const pattern = (negate ? raw.slice(1) : raw).replace(/^\//, '');
+      const isDirectory = pattern.endsWith('/');
+      const candidate = isDirectory ? pattern.slice(0, -1) : pattern;
+      const pathPattern = candidate.includes('/') ? candidate : '**/' + candidate;
+      const matched = globRegex(pathPattern).test(scoped)
+        || (!candidate.includes('/') && globRegex(candidate).test(basename(file)))
+        || (isDirectory && (scoped.startsWith(candidate + '/') || scoped.includes('/' + candidate + '/')));
+      if (matched) ignored = !negate;
+    }
+  }
+  return ignored;
+}
+
+function outputName(input) {
+  const extension=extname(input);
+  return join(dirname(input),`${basename(input,extension)}.stripped${extension}`);
+}
+
+async function atomicWrite(path, content, mode) {
+  await mkdir(dirname(path),{recursive:true});
+  const temporary=`${path}.nocodecomments-${process.pid}.tmp`;
+  try {
+    await writeFile(temporary,content,{encoding:'utf8',mode});
+    await chmod(temporary,mode);
+    await rename(temporary,path);
+  } catch(error) {
+    await unlink(temporary).catch(()=>{});
+    throw error;
+  }
+}
+
+function transformSource(source, language) {
+  try {
+    return stripComments(source, language);
+  } catch (cause) {
+    const error = new Error('Comment stripping failed', { cause });
+    error.code = 'NOCC_PROCESSING';
+    throw error;
+  }
+}
+
+async function processFile(input, output, options) {
+  const info=await stat(input);
+  const raw=await readFile(input);
+  if(raw.includes(0)) throw new Error(`Refusing binary file: ${input}`);
+  const source=raw.toString('utf8');
+  const language=options.language||detectLanguageByFilename(input);
+  const result=transformSource(source,language);
+  if(options.dryRun) { process.stderr.write(`Would process ${input} (${language}) -> ${output}\n`); return; }
+  if(options.inPlace) {
+    const backup=`${input}.bak`;
+    try { await stat(backup); throw new Error(`Backup already exists: ${backup}`); } catch(error) { if(error.code!=='ENOENT') throw error; }
+    await copyFile(input,backup);
+    await utimes(backup,info.atime,info.mtime);
+    await atomicWrite(input,result,info.mode);
+    await chmod(input,info.mode);
+    await utimes(input,info.atime,info.mtime);
+  } else {
+    await atomicWrite(output,result,info.mode);
+    await chmod(output,info.mode);
+    await utimes(output,info.atime,info.mtime);
+  }
+}
+
+async function run() {
+  let parsed;
+  try { parsed=parseArgs(process.argv.slice(2)); }
+  catch(error) { process.stderr.write(`${error.message}\nTry --help for usage.\n`); return EXIT.arguments; }
+  if(parsed.help) { process.stdout.write(HELP); return EXIT.success; }
+  if(parsed.version) { process.stdout.write(`${VERSION}\n`); return EXIT.success; }
+  let options;
+  try { options=mergeOptions(parsed,await loadConfig(parsed.config)); }
+  catch(error) { process.stderr.write(`Configuration error: ${error.message}\n`); return EXIT.arguments; }
+  try {
+    if(options.inPlace&&(options.dir||options.output||!options.input)) throw new Error('--in-place requires exactly one input file and cannot be combined with --dir or --output');
+    if(options.dir) {
+      if(!options.outputDir) throw new Error('--output-dir is required with --dir');
+      const sourceRoot=resolve(options.dir), destinationRoot=resolve(options.outputDir);
+      if (destinationRoot === sourceRoot || destinationRoot.startsWith(sourceRoot + sep)) {
+        throw new Error('The output directory must be separate from the source directory');
+      }
+      const paths=await walk(sourceRoot);
+      let failureCode=EXIT.success;
+      for(const file of paths) {
+        const relativePath=relative(sourceRoot,file).split(sep).join('/');
+        if(options.include.length&&!matchesAny(relativePath,options.include)) continue;
+        if(matchesAny(relativePath,options.exclude)) continue;
+        const rules=await readIgnoreRules(sourceRoot,file,options.ignoreFile);
+        if(isIgnoredByRules(file,sourceRoot,rules)) continue;
+        const language=options.language||detectLanguageByFilename(file);
+        if(language==='generic') continue;
+        try { await processFile(file,join(destinationRoot,relativePath),{...options,language}); }
+        catch(error) { failureCode=Math.max(failureCode,error.code==='NOCC_PROCESSING'?EXIT.processing:EXIT.io); process.stderr.write(`${error.message}\n`); }
+      }
+      return failureCode;
+    }
+    if(options.input) {
+      const input=resolve(options.input), output=options.output?resolve(options.output):outputName(input);
+      if (!options.inPlace && output === input) throw new Error('Output path must differ from the input path; use --in-place to replace the source safely');
+      const info=await lstat(input);
+      if(!info.isFile()||info.isSymbolicLink()) throw new Error('Input must be a regular file, not a directory or symbolic link');
+      await processFile(input,output,options);
+      return EXIT.success;
+    }
+    if(options.output||options.outputDir) throw new Error('An output path requires an input file');
+    if(options.dryRun) throw new Error('--dry-run requires a file or directory input');
+    let source='';
+    for await (const chunk of process.stdin) source+=chunk;
+    if(!source) { process.stderr.write('No input received on stdin.\n'); return EXIT.success; }
+    const language=options.language||'generic';
+    process.stdout.write(transformSource(source,language));
+    return EXIT.success;
+  } catch(error) {
+    process.stderr.write(`${error.message}\n`);
+    if (error.code === 'NOCC_PROCESSING') return EXIT.processing;
+    return /^(Unknown option:|Missing value for|Only one input|--[a-z-]+ requires|--[a-z-]+ is required|Configuration error:|Output path must differ|The output directory must be separate)/i.test(error.message)?EXIT.arguments:EXIT.io;
+  }
+}
+
+process.exitCode=await run();

@@ -46,6 +46,28 @@ npm test
 
 The test suite uses Node's built-in test runner. There is no dependency installation or application build step.
 
+## Standalone CLI
+
+Node.js 20 or newer is required for the CLI. It uses the existing lexical scanner and does not add dependencies.
+
+```bash
+node bin/nocodecomments.js --help
+node bin/nocodecomments.js --version
+node bin/nocodecomments.js --language javascript input.js --output output.js
+cat input.js | node bin/nocodecomments.js --language javascript
+node bin/nocodecomments.js --dir ./src --output-dir ./stripped --include '**/*.js' --exclude '**/*.generated.js'
+node bin/nocodecomments.js --dry-run --dir ./src --output-dir ./stripped
+node bin/nocodecomments.js --in-place input.js
+```
+
+A single file is written to a separate `.stripped` output by default; the original remains untouched. Directory mode preserves relative paths and never writes into the source directory. In-place mode is explicit, creates a sibling `.bak` backup, and refuses to replace a file if that backup already exists. File permissions and timestamps are retained where the platform supports them.
+
+Repeat `--include` and `--exclude` options to filter project scans. Excludes win over includes. Patterns support `*`, `?`, and `**`. Nested `.nocodecommentsignore` files may exclude paths and use `!` to re-include later entries within that ignore file. Symlinks are skipped and files containing NUL bytes are rejected as binary.
+
+An optional versioned `.nocodecomments.json` config supports `language`, `include`, `exclude`, and `ignoreFile`. Explicit command-line values override config defaults. The CLI writes transformed source to stdout only in stdin mode; diagnostics are sent to stderr.
+
+Exit codes: `0` success, `2` invalid arguments or config, `3` file or directory I/O failure, and `4` transformation failure.
+
 ## How it works
 
 The reusable transformation function is `stripComments(code, language)` in [src/comment-stripper.js](src/comment-stripper.js). Language-specific delimiters and protected-string behavior live in [src/languages.js](src/languages.js).
