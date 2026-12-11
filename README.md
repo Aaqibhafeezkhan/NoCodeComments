@@ -65,3 +65,10 @@ Please do not publish security vulnerabilities in public issues. See [SECURITY.m
 ## License
 
 NoCodeComments is licensed under the [MIT License](LICENSE). This applies to original project code and documentation owned by this project; third-party material remains subject to its own terms.
+
+
+## CLI
+
+Node.js 20+ is required. The independent CLI supports stdin/stdout, safe single-file output, recursive directory processing, include/exclude globs, nested ignore files, versioned JSON configuration, dry-run and explicit backup-protected in-place writes. It uses stable exit codes and skips symlinks. See [CLI reference](docs/cli.md) and [language support](docs/language-support.md).
+
+Large browser inputs are moved to a Web Worker when available; small inputs retain the synchronous path. Run `npm run benchmark -- 2000000` for an informational scanner benchmark.

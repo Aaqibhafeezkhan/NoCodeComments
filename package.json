@@ -1,8 +1,16 @@
 {
   "name": "nocodecomments",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "type": "module",
-  "scripts": { "test": "node --test" },
-  "engines": { "node": ">=20" }
+  "bin": {
+    "nocodecomments": "./bin/nocodecomments.js"
+  },
+  "scripts": {
+    "test": "node --test",
+    "benchmark": "node bench/strip-comments.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
 }

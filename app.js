@@ -8,7 +8,45 @@ let currentFileName='';
 function loadLanguages(){languageSelect.innerHTML='<option value="auto">Auto detect</option>'+getProfiles().filter(p=>p.id!=='generic').map(p=>`<option value="${p.id}">${p.name}</option>`).join('');}
 function lineCount(value){return value.length?value.split(/\r\n|\r|\n/).length:0;}
 function byteCount(value){return new Blob([value]).size;}
-function process(){const selected=languageSelect.value;const language=selected==='auto'?detectLanguageByContent(codeInput.value):selected;let result=stripComments(codeInput.value,language);if(whitespaceToggle.checked)result=result.replace(/^[ \t]+$/gm,'').replace(/\n{3,}/g,'\n\n');output.value=result;const removed=Math.max(0,codeInput.value.length-result.length);const inputLines=lineCount(codeInput.value);const outputLines=lineCount(result);const reduction=codeInput.value.length?Math.round((removed/codeInput.value.length)*100):0;stats.textContent=`${language} · ${removed.toLocaleString()} chars removed (${reduction}%) · ${inputLines} → ${outputLines} lines · ${byteCount(result).toLocaleString()} bytes`;
+let worker = null;
+let workerRequest = 0;
+function completeProcess(result, language) {
+  if (whitespaceToggle.checked) result = result.replace(/^[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n');
+  output.value = result;
+  const removed = Math.max(0, codeInput.value.length - result.length);
+  const inputLines = lineCount(codeInput.value), outputLines = lineCount(result);
+  const reduction = codeInput.value.length ? Math.round((removed / codeInput.value.length) * 100) : 0;
+  stats.textContent = language + ' · ' + removed.toLocaleString() + ' chars removed (' + reduction + '%) · ' + inputLines + ' → ' + outputLines + ' lines · ' + byteCount(result).toLocaleString() + ' bytes';
+}
+function process() {
+  const selected = languageSelect.value, language = selected === 'auto' ? detectLanguageByContent(codeInput.value) : selected;
+  const source = codeInput.value, id = ++workerRequest;
+  if (source.length < 250000 || typeof Worker === 'undefined') {
+    if (worker) { worker.terminate(); worker = null; }
+    completeProcess(stripComments(source, language), language); return;
+  }
+  if (!worker) {
+    worker = new Worker(new URL('./src/comment-worker.js', import.meta.url), { type: 'module' });
+    worker.onmessage = event => {
+      const data = event.data; if (data.id !== workerRequest) return;
+      if (data.error) {
+        worker.terminate(); worker = null;
+        const currentSource = codeInput.value;
+        const currentLanguage = languageSelect.value === 'auto' ? detectLanguageByContent(currentSource) : languageSelect.value;
+        completeProcess(stripComments(currentSource, currentLanguage), currentLanguage);
+      } else completeProcess(data.result, data.language);
+    };
+    worker.onerror = () => {
+      if (worker) { worker.terminate(); worker = null; }
+      if (id === workerRequest) {
+        const currentSource = codeInput.value;
+        const currentLanguage = languageSelect.value === 'auto' ? detectLanguageByContent(currentSource) : languageSelect.value;
+        completeProcess(stripComments(currentSource, currentLanguage), currentLanguage);
+      }
+    };
+  }
+  stats.textContent = 'Processing large file…';
+  worker.postMessage({ id, source, language });
 }
 function readFile(file){const reader=new FileReader();reader.onload=()=>{codeInput.value=String(reader.result||'');currentFileName=file.name;fileName.textContent=file.name;const detected=detectLanguageByFilename(file.name);languageSelect.value=detected==='generic'?'auto':detected;process();};reader.readAsText(file);}
 async function copyText(value,button,label){await navigator.clipboard.writeText(value);const original=button.textContent;button.textContent=label;setTimeout(()=>{button.textContent=original;},1200);}
