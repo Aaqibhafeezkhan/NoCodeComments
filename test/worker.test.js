@@ -1,7 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { stripComments } from '../src/comment-stripper.js';
+
+test('the browser entry point parses as an ES module', () => {
+  const app = fileURLToPath(new URL('../app.js', import.meta.url));
+  execFileSync(process.execPath, ['--check', app], { stdio: 'pipe' });
+});
 
 test('large-input worker calls the same scanner and posts results with request identity', async () => {
   const source = await readFile(new URL('../src/comment-worker.js', import.meta.url), 'utf8');
