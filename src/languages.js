@@ -24,7 +24,7 @@ const profiles = {
   powershell:{name:'PowerShell',extensions:['ps1','psm1','psd1'],line:['#'],block:[['<#','#>']],strings:['"',"'"]},
   yaml:{name:'YAML',extensions:['yml','yaml'],line:['#'],block:[],strings:['"',"'"]},
   dockerfile:{name:'Dockerfile',extensions:['dockerfile'],line:['#'],block:[],strings:['"',"'"]},
-  sql:{name:'SQL',extensions:['sql','pls','pkb','pks'],line:['--'],block:[['/*','*/']],strings:['"',"'"]},
+  sql:{name:'SQL',extensions:['sql','pls','pkb','pks'],line:['--'],block:[['/*','*/']],strings:['"',"'"],dollarQuotes:true},
   lua:{name:'Lua',extensions:['lua'],line:['--'],block:[['--[[',']]']],strings:['"',"'"],triple:true},
   haskell:{name:'Haskell',extensions:['hs','lhs'],line:['--'],block:[['{-','-}']],strings:['"',"'"]},
   julia:{name:'Julia',extensions:['jl'],line:['#'],block:[['#=','=#']],strings:['"',"'"],triple:true},

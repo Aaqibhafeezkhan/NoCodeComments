@@ -10,9 +10,14 @@ NoCodeComments uses conservative lexical scanning. It is not a compiler, AST tra
 | Java, C, C++, C#, Go, Rust, Swift, Kotlin, Scala, Dart, Groovy, D, Solidity | \`//\` | \`/* ... */\` | single/double quotes |
 | Python, Ruby, Perl, R, Shell, PowerShell, YAML, Dockerfile, Elixir | \`#\` or language-specific | profile-dependent | single/double quotes; Python triple strings |
 | CSS, HTML, XML, JSONC | profile-dependent | CSS/JSONC block comments; HTML/XML markup comments | quoted strings |
-| SQL, Lua, Haskell, Julia, Nim, MATLAB, Fortran, Lisp, Erlang, Prolog, Pascal, Visual Basic, Batch, Assembly, COBOL | profile-specific | profile-specific | configured quoted strings |
+| SQL | `--` | `/* ... */` | single/double quotes and PostgreSQL dollar quotes |
+| Lua, Haskell, Julia, Nim, MATLAB, Fortran, Lisp, Erlang, Prolog, Pascal, Visual Basic, Batch, Assembly, COBOL | profile-specific | profile-specific | configured quoted strings |
 
 The canonical profile list lives in \`src/languages.js\`. Tests identify a representative fixture for each registered profile. The generic profile is best-effort only.
+
+## SQL strings
+
+The SQL profile preserves [PostgreSQL dollar-quoted strings](https://www.postgresql.org/docs/current/sql-syntax-lexical.html#SQL-SYNTAX-DOLLAR-QUOTING) such as `$$...$$` and `$tag$...$tag$`. Tags are case-sensitive. Without a matching closing delimiter the scanner preserves the rest of the input, including comment markers.
 
 ## Python strings
 
