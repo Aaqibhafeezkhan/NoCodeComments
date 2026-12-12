@@ -10,9 +10,19 @@ NoCodeComments uses conservative lexical scanning. It is not a compiler, AST tra
 | Java, C, C++, C#, Go, Rust, Swift, Kotlin, Scala, Dart, Groovy, D, Solidity | \`//\` | \`/* ... */\` | single/double quotes |
 | Python, Ruby, Perl, R, Shell, PowerShell, YAML, Dockerfile, Elixir | \`#\` or language-specific | profile-dependent | single/double quotes; Python triple strings |
 | CSS, HTML, XML, JSONC | profile-dependent | CSS/JSONC block comments; HTML/XML markup comments | quoted strings |
-| SQL, Lua, Haskell, Julia, Nim, MATLAB, Fortran, Lisp, Erlang, Prolog, Pascal, Visual Basic, Batch, Assembly, COBOL | profile-specific | profile-specific | configured quoted strings |
+| SQL | `--` | `/* ... */` | single/double quotes and PostgreSQL dollar quotes |
+| PL/SQL | `--` | `/* ... */` | single/double quotes |
+| Lua, Haskell, Julia, Nim, MATLAB, Fortran, Lisp, Erlang, Prolog, Pascal, Visual Basic, Batch, Assembly, COBOL | profile-specific | profile-specific | configured quoted strings |
 
 The canonical profile list lives in \`src/languages.js\`. Tests identify a representative fixture for each registered profile. The generic profile is best-effort only.
+
+## SQL strings
+
+The SQL profile preserves [PostgreSQL dollar-quoted strings](https://www.postgresql.org/docs/current/sql-syntax-lexical.html#SQL-SYNTAX-DOLLAR-QUOTING) such as `$$...$$` and `$tag$...$tag$`. Tags are case-sensitive. Without a matching closing delimiter the scanner preserves the rest of the input, including comment markers.
+
+In a MySQL script, a standalone `DELIMITER $$` line suspends dollar quoting until another standalone `DELIMITER` command selects a different terminator. This lets the scanner remove comments inside stored procedures.
+
+Files ending in `.pls`, `.pkb` or `.pks` select the PL/SQL profile, where `$$PLSQL_LINE` and similar directives leave the rest of the file open to comment removal. For Oracle scripts saved as `.sql`, select PL/SQL or pass `--language plsql`.
 
 ## Python strings
 
