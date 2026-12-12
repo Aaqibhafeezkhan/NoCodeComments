@@ -15,6 +15,7 @@ function matchesLineMarker(source,index,markers){for(const marker of markers.sli
 function consumeRegex(source,start){let i=start+1,inClass=false;while(i<source.length){if(source[i]==='\\'){i+=2;continue;}if(source[i]==='[')inClass=true;if(source[i]===']')inClass=false;if(source[i]==='/'&&!inClass){i+=1;while(/[a-z]/i.test(source[i]||''))i+=1;break;}if(/\r|\n/.test(source[i]))break;i+=1;}return i;}
 
 const dollarDelimiter = /\$(?:[A-Za-z_\u0080-\uFFFF][\w\u0080-\uFFFF]*)?\$/y;
+const delimiterCommand = /[ \t]*DELIMITER[ \t]+(\S+)[ \t]*(?=\r|\n|$)/iy;
 
 function consumeDollarQuote(source, start) {
   // PostgreSQL allows dollar signs inside unquoted identifiers.
@@ -30,12 +31,24 @@ function consumeDollarQuote(source, start) {
 export function stripComments(code,language='generic'){
   if(typeof code!=='string'||code.length===0)return code;
   const profile=resolveLanguage(language),output=[];
+  let mysqlDollars = false;
   const tripleStrings=profile.triple?['"""',"'''"]:[];let i=0;
   while(i<code.length){
+    // Only inspect complete lines reached outside strings and comments.
+    if (profile.dollarQuotes && (i === 0 || code[i - 1] === '\n' || code[i - 1] === '\r')) {
+      delimiterCommand.lastIndex = i;
+      const command = delimiterCommand.exec(code);
+      if (command && (mysqlDollars || command[1] === '$$')) {
+        mysqlDollars = command[1] === '$$';
+        output.push(command[0]);
+        i += command[0].length;
+        continue;
+      }
+    }
     const triple=tripleStrings.find(d=>code.startsWith(d,i));
     if(triple){const end=consumeString(code,i,triple);output.push(code.slice(i,end));i=end;continue;}
     if(profile.strings.includes(code[i])){const end=consumeString(code,i,code[i]);output.push(code.slice(i,end));i=end;continue;}
-    if(profile.dollarQuotes&&code[i]==='$'){
+    if(profile.dollarQuotes&&!mysqlDollars&&code[i]==='$'){
       const end=consumeDollarQuote(code,i);
       if(end>i){output.push(code.slice(i,end));i=end;continue;}
     }
