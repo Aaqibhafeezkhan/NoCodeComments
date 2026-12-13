@@ -14,6 +14,26 @@ function appendLineBreaks(source,start,end,output){const removed=source.slice(st
 function matchesLineMarker(source,index,markers){for(const marker of markers.slice().sort((a,b)=>b.length-a.length))if(source.startsWith(marker,index))return marker;return'';}
 function consumeRegex(source,start){let i=start+1,inClass=false;while(i<source.length){if(source[i]==='\\'){i+=2;continue;}if(source[i]==='[')inClass=true;if(source[i]===']')inClass=false;if(source[i]==='/'&&!inClass){i+=1;while(/[a-z]/i.test(source[i]||''))i+=1;break;}if(/\r|\n/.test(source[i]))break;i+=1;}return i;}
 
+const heredocOpening = /<<<[ \t]*(?:"([A-Za-z_\u0080-\uFFFF][\w\u0080-\uFFFF]*)"|'([A-Za-z_\u0080-\uFFFF][\w\u0080-\uFFFF]*)'|([A-Za-z_\u0080-\uFFFF][\w\u0080-\uFFFF]*))[ \t]*\r?\n/y;
+
+function consumeHeredoc(source, start) {
+  // PHP heredoc and nowdoc bodies are string content: comment markers inside
+  // them are text, so the whole block is copied through untouched.
+  heredocOpening.lastIndex = start;
+  const opening = heredocOpening.exec(source);
+  if (!opening) return start;
+  const label = opening[1] || opening[2] || opening[3];
+  const bodyStart = start + opening[0].length;
+  // PHP 7.3+ allows the closing identifier to be indented.
+  const closing = new RegExp(`^[ \\t]*${label}(?![A-Za-z0-9_\\u0080-\\uFFFF])`, 'gm');
+  closing.lastIndex = bodyStart;
+  const match = closing.exec(source);
+  // An unterminated heredoc has no known end: keep the rest as it is rather
+  // than guess and delete code that may not be a comment.
+  if (!match) return source.length;
+  return match.index + match[0].length;
+}
+
 const dollarDelimiter = /\$(?:[A-Za-z_\u0080-\uFFFF][\w\u0080-\uFFFF]*)?\$/y;
 const delimiterCommand = /[ \t]*DELIMITER[ \t]+(\S+)[ \t]*(?=\r|\n|$)/iy;
 
@@ -47,6 +67,7 @@ export function stripComments(code,language='generic'){
     }
     const triple=tripleStrings.find(d=>code.startsWith(d,i));
     if(triple){const end=consumeString(code,i,triple);output.push(code.slice(i,end));i=end;continue;}
+    if(profile.heredoc&&code.startsWith('<<<',i)){const end=consumeHeredoc(code,i);if(end>i){output.push(code.slice(i,end));i=end;continue;}}
     if(profile.strings.includes(code[i])){const end=consumeString(code,i,code[i]);output.push(code.slice(i,end));i=end;continue;}
     if(profile.dollarQuotes&&!mysqlDollars&&code[i]==='$'){
       const end=consumeDollarQuote(code,i);

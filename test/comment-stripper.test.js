@@ -97,3 +97,54 @@ test('javascript treats optional return member access as division', () => {
 
   assert.equal(stripComments(code, 'javascript'), expected);
 });
+
+test('php keeps comment markers inside a heredoc body', () => {
+  const code = [
+    '<?php',
+    '// remove',
+    '$sql = <<<SQL',
+    '  # keep this line',
+    '  // keep this too',
+    '  /* keep this block */',
+    '  SQL;',
+    '$x = 1; // remove',
+  ].join('\n');
+  const expected = [
+    '<?php',
+    '',
+    '$sql = <<<SQL',
+    '  # keep this line',
+    '  // keep this too',
+    '  /* keep this block */',
+    '  SQL;',
+    '$x = 1; ',
+  ].join('\n');
+
+  assert.equal(stripComments(code, 'php'), expected);
+});
+
+test('php keeps a nowdoc body and an indented closing identifier', () => {
+  const code = "$t = <<<'EOT'\n  a // b\n    EOT;\n$y = 2; # remove";
+  const expected = "$t = <<<'EOT'\n  a // b\n    EOT;\n$y = 2; ";
+
+  assert.equal(stripComments(code, 'php'), expected);
+});
+
+test('php keeps a heredoc body whose label is quoted', () => {
+  const code = '$t = <<<"EOT"\n<?php /* keep */ ?>\nEOT;\n';
+  const expected = '$t = <<<"EOT"\n<?php /* keep */ ?>\nEOT;\n';
+
+  assert.equal(stripComments(code, 'php'), expected);
+});
+
+test('php preserves an unterminated heredoc instead of stripping inside it', () => {
+  const code = '$t = <<<EOT\nline // keep\nline # keep\n';
+
+  assert.equal(stripComments(code, 'php'), code);
+});
+
+test('php still strips comments outside a heredoc on the same file', () => {
+  const code = '# remove\n$t = <<<EOT\n# keep\nEOT; /* remove */\n$z = 3;';
+
+  assert.equal(stripComments(code, 'php'), '\n$t = <<<EOT\n# keep\nEOT; \n$z = 3;');
+});
