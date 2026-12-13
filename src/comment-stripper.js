@@ -14,14 +14,44 @@ function appendLineBreaks(source,start,end,output){const removed=source.slice(st
 function matchesLineMarker(source,index,markers){for(const marker of markers.slice().sort((a,b)=>b.length-a.length))if(source.startsWith(marker,index))return marker;return'';}
 function consumeRegex(source,start){let i=start+1,inClass=false;while(i<source.length){if(source[i]==='\\'){i+=2;continue;}if(source[i]==='[')inClass=true;if(source[i]===']')inClass=false;if(source[i]==='/'&&!inClass){i+=1;while(/[a-z]/i.test(source[i]||''))i+=1;break;}if(/\r|\n/.test(source[i]))break;i+=1;}return i;}
 
+const dollarDelimiter = /\$(?:[A-Za-z_\u0080-\uFFFF][\w\u0080-\uFFFF]*)?\$/y;
+const delimiterCommand = /[ \t]*DELIMITER[ \t]+(\S+)[ \t]*(?=\r|\n|$)/iy;
+
+function consumeDollarQuote(source, start) {
+  // PostgreSQL allows dollar signs inside unquoted identifiers.
+  if (start > 0 && /[\w$\u0080-\uFFFF]/.test(source[start - 1])) return start;
+  dollarDelimiter.lastIndex = start;
+  const delimiter = dollarDelimiter.exec(source)?.[0];
+  if (!delimiter) return start;
+  // Backslashes are literal here, so consumeString's escape handling does not apply.
+  const close = source.indexOf(delimiter, start + delimiter.length);
+  return close === -1 ? source.length : close + delimiter.length;
+}
+
 export function stripComments(code,language='generic'){
   if(typeof code!=='string'||code.length===0)return code;
   const profile=resolveLanguage(language),output=[];
+  let mysqlDollars = false;
   const tripleStrings=profile.triple?['"""',"'''"]:[];let i=0;
   while(i<code.length){
+    // Only inspect complete lines reached outside strings and comments.
+    if (profile.dollarQuotes && (i === 0 || code[i - 1] === '\n' || code[i - 1] === '\r')) {
+      delimiterCommand.lastIndex = i;
+      const command = delimiterCommand.exec(code);
+      if (command && (mysqlDollars || command[1] === '$$')) {
+        mysqlDollars = command[1] === '$$';
+        output.push(command[0]);
+        i += command[0].length;
+        continue;
+      }
+    }
     const triple=tripleStrings.find(d=>code.startsWith(d,i));
     if(triple){const end=consumeString(code,i,triple);output.push(code.slice(i,end));i=end;continue;}
     if(profile.strings.includes(code[i])){const end=consumeString(code,i,code[i]);output.push(code.slice(i,end));i=end;continue;}
+    if(profile.dollarQuotes&&!mysqlDollars&&code[i]==='$'){
+      const end=consumeDollarQuote(code,i);
+      if(end>i){output.push(code.slice(i,end));i=end;continue;}
+    }
     if(profile.regex&&code[i]==='/'&&code[i+1]!=='/'&&code[i+1]!=='*'&&looksLikeRegexStart(code,i)){const end=consumeRegex(code,i);output.push(code.slice(i,end));i=end;continue;}
     let matched=false;
     for(const [opening,closing] of profile.block.slice().sort((a,b)=>b[0].length-a[0].length)){
