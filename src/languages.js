@@ -51,5 +51,16 @@ const aliases={js:'javascript',jsx:'javascript',mjs:'javascript',cjs:'javascript
 export function getProfiles(){return Object.entries(profiles).map(([id,p])=>({id,name:p.name}));}
 export function resolveLanguage(language){if(!language)return profiles.generic;const key=aliases[language.toLowerCase()]||language.toLowerCase();return profiles[key]||profiles.generic;}
 export function detectLanguageByFilename(filename=''){const normalized=filename.toLowerCase().replaceAll('\\','/');const basename=normalized.split('/').pop();if(basename==='dockerfile'||basename.startsWith('dockerfile.'))return'dockerfile';if(basename==='makefile')return'shell';const extension=basename.includes('.')?basename.split('.').pop():'';if(aliases[extension])return aliases[extension];const direct=Object.entries(profiles).find(([,p])=>p.extensions.includes(extension));return direct?.[0]||'generic';}
-export function detectLanguageByContent(code){const s=code.slice(0,12000);if(/^\s*(<\?xml|<!DOCTYPE|<html\b)/i.test(s))return'html';if(/^\s*(package\s+[\w.]+\s*;|public\s+(?:final\s+)?class\s+)/m.test(s))return'java';if(/^\s*#include\s*[<"]/.test(s))return'cpp';if(/\b(import\s+[A-Za-z_][\w.]*(?:\s+as\s+\w+)?|def\s+\w+\s*\(|from\s+\w+\s+import\s+)/.test(s))return'python';if(/\b(interface|type|enum|namespace)\s+\w+|:\s*(string|number|boolean|unknown|never)\b/.test(s)&&/\b(const|let|function|class)\b/.test(s))return'typescript';if(/\b(const|let|var|function)\b|=>|console\.log\s*\(/.test(s))return'javascript';if(/\b(SELECT|INSERT|UPDATE|DELETE|CREATE\s+TABLE|FROM)\b/i.test(s)&&/\b(FROM|WHERE|VALUES)\b/i.test(s))return'sql';return'generic';}
+export function detectLanguageByContent(code){
+  const s=code.slice(0,12000);
+  if(/^\s*(<\?xml|<!DOCTYPE|<html\b)/i.test(s))return'html';
+  if(/^\s*(package\s+[\w.]+\s*;|public\s+(?:final\s+)?class\s+)/m.test(s))return'java';
+  if(/^\s*#include\s*[<"]/.test(s))return'cpp';
+  const esmImport = /^[ \t]*import\s+(?:[$\w]+\s*(?:,\s*)?)?(?:\{[^}]*\}|\*\s+as\s+[$\w]+)?\s+from\s+(['"])[^'"]+\1/m.test(s);
+  if(!esmImport && /\b(import\s+[A-Za-z_][\w.]*(?:\s+as\s+\w+)?|def\s+\w+\s*\(|from\s+\w+\s+import\s+)/.test(s))return'python';
+  if(/\b(interface|type|enum|namespace)\s+\w+|:\s*(string|number|boolean|unknown|never)\b/.test(s)&&/\b(const|let|function|class)\b/.test(s))return'typescript';
+  if(esmImport || /\b(const|let|var|function)\b|=>|console\.log\s*\(/.test(s))return'javascript';
+  if(/\b(SELECT|INSERT|UPDATE|DELETE|CREATE\s+TABLE|FROM)\b/i.test(s)&&/\b(FROM|WHERE|VALUES)\b/i.test(s))return'sql';
+  return 'generic';
+}
 export {profiles};
