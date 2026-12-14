@@ -234,6 +234,36 @@ test('php keeps a backtick command inside an interpolation', () => {
   assert.equal(stripComments(code, 'php'), expected);
 });
 
+test('php keeps nested interpolation inside a quoted argument', () => {
+  const code = [
+    '$t = <<<OUTER',
+    '{$x->m("{$values["}"]}',
+    'OUTER;',
+    '// keep',
+    '")}',
+    'OUTER;',
+    '// remove',
+  ].join('\n');
+  const expected = [
+    '$t = <<<OUTER',
+    '{$x->m("{$values["}"]}',
+    'OUTER;',
+    '// keep',
+    '")}',
+    'OUTER;',
+    '',
+  ].join('\n');
+
+  assert.equal(stripComments(code, 'php'), expected);
+});
+
+test('php recognizes a heredoc closing identifier after a lone carriage return', () => {
+  const code = '$t = <<<EOT\nhello\rEOT;\r// remove\recho $t; # remove';
+  const expected = '$t = <<<EOT\nhello\rEOT;\r\recho $t; ';
+
+  assert.equal(stripComments(code, 'php'), expected);
+});
+
 test('php preserves an unterminated heredoc instead of stripping inside it', () => {
   const code = '$t = <<<EOT\nline // keep\nline # keep\n';
 
