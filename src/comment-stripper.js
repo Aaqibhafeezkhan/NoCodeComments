@@ -46,7 +46,9 @@ function consumeHeredoc(source, start) {
     // A nested heredoc or nowdoc inside an interpolation is string content of
     // its own: a `}` in it does not close the outer expression, and a line that
     // looks like the outer label does not end the outer heredoc (#60).
-    if (interpolating && source.startsWith('<<<', i)) {
+    // Only inside an open interpolation: at depth 0 a `<<<` is plain heredoc
+    // text, and recursing there would swallow the outer terminator (#60).
+    if (interpolating && depth > 0 && source.startsWith('<<<', i)) {
       const nested = consumeHeredoc(source, i);
       if (nested > i) { i = nested; continue; }
     }
@@ -65,7 +67,9 @@ function consumeHeredoc(source, start) {
       if (char === quote) quote = '';
       i += 1; continue;
     }
-    if (char === "'" || char === '"') { quote = char; i += 1; continue; }
+    // A backtick command is quoted content too: a `}` in it does not close the
+    // interpolation, and an outer-label line inside it does not end the heredoc.
+    if (char === "'" || char === '"' || char === '`') { quote = char; i += 1; continue; }
     if (char === '/' && source[i + 1] === '/') {
       while (i < source.length && source[i] !== '\n') i += 1;
       continue;

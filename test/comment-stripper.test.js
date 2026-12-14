@@ -194,6 +194,46 @@ test('php keeps a nested heredoc body inside an interpolation', () => {
   assert.equal(stripComments(code, 'php'), expected);
 });
 
+test('php reads a literal nested heredoc opener as heredoc text', () => {
+  const code = [
+    '$t = <<<OUTER',
+    '<<<INNER',
+    '// keep',
+    'OUTER;',
+    '// remove',
+  ].join('\n');
+  const expected = [
+    '$t = <<<OUTER',
+    '<<<INNER',
+    '// keep',
+    'OUTER;',
+    '',
+  ].join('\n');
+
+  assert.equal(stripComments(code, 'php'), expected);
+});
+
+test('php keeps a backtick command inside an interpolation', () => {
+  const code = [
+    '$t = <<<OUTER',
+    '{$x->m(`echo }',
+    'OUTER;',
+    '// keep`)}',
+    'OUTER;',
+    '// remove',
+  ].join('\n');
+  const expected = [
+    '$t = <<<OUTER',
+    '{$x->m(`echo }',
+    'OUTER;',
+    '// keep`)}',
+    'OUTER;',
+    '',
+  ].join('\n');
+
+  assert.equal(stripComments(code, 'php'), expected);
+});
+
 test('php preserves an unterminated heredoc instead of stripping inside it', () => {
   const code = '$t = <<<EOT\nline // keep\nline # keep\n';
 
