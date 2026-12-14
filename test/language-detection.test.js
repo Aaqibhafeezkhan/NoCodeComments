@@ -1,0 +1,29 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { detectLanguageByContent } from '../src/languages.js';
+import { stripComments } from '../src/comment-stripper.js';
+
+test('auto detection handles JavaScript default, namespace, and named imports', () => {
+  for (const source of [
+    "import React from 'react';\nconst App = () => React.createElement('div'); // remove",
+    'import * as fs from "node:fs"; // remove',
+    'import {\n  join as joinPath,\n} from "node:path"; // remove',
+    'import React, { useState } from "react"; // remove',
+  ]) {
+    const language = detectLanguageByContent(source);
+    assert.equal(language, 'javascript');
+    const actual = stripComments(source, language);
+    assert.equal(actual, stripComments(source, 'javascript'));
+    assert.ok(!actual.includes('// remove'));
+  }
+});
+
+test('Python imports and typed JavaScript modules retain their profiles', () => {
+  assert.equal(detectLanguageByContent('import os.path as path\n# note'), 'python');
+  assert.equal(detectLanguageByContent('from pathlib import Path\n# note'), 'python');
+  assert.equal(detectLanguageByContent('import a, b\n# note'), 'python');
+  assert.equal(
+    detectLanguageByContent('import React from "react";\nconst name: string = "App";'),
+    'typescript',
+  );
+});
