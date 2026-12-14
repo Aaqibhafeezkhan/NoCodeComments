@@ -24,14 +24,62 @@ function consumeHeredoc(source, start) {
   if (!opening) return start;
   const label = opening[1] || opening[2] || opening[3];
   const bodyStart = start + opening[0].length;
-  // PHP 7.3+ allows the closing identifier to be indented.
-  const closing = new RegExp(`^[ \\t]*${label}(?![A-Za-z0-9_\\u0080-\\uFFFF])`, 'gm');
-  closing.lastIndex = bodyStart;
-  const match = closing.exec(source);
-  // An unterminated heredoc has no known end: keep the rest as it is rather
-  // than guess and delete code that may not be a comment.
-  if (!match) return source.length;
-  return match.index + match[0].length;
+  const interpolating = !opening[2];  // <<<'EOT' is a nowdoc, so nothing in it interpolates
+  // PHP 7.3+ allows the closing identifier to be indented. A line may hold the
+  // closing label as plain text though: an interpolated heredoc can contain
+  // `{$values['` ... `EOT;` ... `']}`, and a raw line scan would end the block
+  // inside that expression and strip what follows as a comment (#51). So the
+  // label only closes the heredoc at a line start outside an interpolation.
+  let i = bodyStart;
+  let depth = 0;   // open {$...} / ${...} expressions
+  let quote = '';  // a quoted string inside such an expression, newlines included
+  while (i < source.length) {
+    const atLineStart = i === bodyStart || source[i - 1] === '\n';
+    if (atLineStart && depth === 0 && !quote) {
+      let end = i;
+      while (source[end] === ' ' || source[end] === '\t') end += 1;
+      if (source.startsWith(label, end)) {
+        const after = source[end + label.length];
+        if (after === undefined || !/[A-Za-z0-9_\u0080-\uFFFF]/.test(after)) return end + label.length;
+      }
+    }
+    const char = source[i];
+    if (depth === 0) {
+      // A backslash escapes the next character, so `\{$` is not interpolation.
+      if (interpolating && char === '\\') { i += 2; continue; }
+      const next = source[i + 1];
+      if (interpolating && ((char === '{' && next === '$') || (char === '$' && next === '{'))) {
+        depth = 1; i += 2; continue;
+      }
+      i += 1; continue;
+    }
+    if (quote) {
+      if (char === '\\') { i += 2; continue; }
+      if (char === quote) quote = '';
+      i += 1; continue;
+    }
+    if (char === "'" || char === '"') { quote = char; i += 1; continue; }
+    if (char === '/' && source[i + 1] === '/') {
+      while (i < source.length && source[i] !== '\n') i += 1;
+      continue;
+    }
+    if (char === '/' && source[i + 1] === '*') {
+      const close = source.indexOf('*/', i + 2);
+      i = close === -1 ? source.length : close + 2;
+      continue;
+    }
+    if (char === '#' && source[i + 1] !== '[') {
+      while (i < source.length && source[i] !== '\n') i += 1;
+      continue;
+    }
+    if (char === '{') depth += 1;
+    else if (char === '}') depth -= 1;
+    i += 1;
+  }
+  // An unterminated heredoc, or an interpolation that never closes, has no
+  // known end: keep the rest as it is rather than guess and delete code that
+  // may not be a comment.
+  return source.length;
 }
 
 const dollarDelimiter = /\$(?:[A-Za-z_\u0080-\uFFFF][\w\u0080-\uFFFF]*)?\$/y;

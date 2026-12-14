@@ -137,6 +137,36 @@ test('php keeps a heredoc body whose label is quoted', () => {
   assert.equal(stripComments(code, 'php'), expected);
 });
 
+test('php keeps a heredoc body whose interpolated expression contains the closing label', () => {
+  const code = [
+    '$t = <<<EOT',
+    "{$values['",
+    'EOT;',
+    '// keep',
+    "']}",
+    'EOT;',
+    '// remove',
+  ].join('\n');
+  const expected = [
+    '$t = <<<EOT',
+    "{$values['",
+    'EOT;',
+    '// keep',
+    "']}",
+    'EOT;',
+    '',
+  ].join('\n');
+
+  assert.equal(stripComments(code, 'php'), expected);
+});
+
+test('php keeps a nowdoc body whose text matches the closing label', () => {
+  const code = ["$t = <<<'EOT'", 'EOT', 'keep', 'EOT;', '# remove'].join('\n');
+  const expected = ["$t = <<<'EOT'", 'EOT', 'keep', 'EOT;', ''].join('\n');
+
+  assert.equal(stripComments(code, 'php'), expected);
+});
+
 test('php preserves an unterminated heredoc instead of stripping inside it', () => {
   const code = '$t = <<<EOT\nline // keep\nline # keep\n';
 
