@@ -45,6 +45,15 @@ export function stripComments(code,language='generic'){
         continue;
       }
     }
+    if (profile.rawTriple && code.startsWith('"""', i)) {
+      // Kotlin backslashes are literal. Extra quotes before the closing three are content.
+      const close = code.indexOf('"""', i + 3);
+      let end = close === -1 ? code.length : close + 3;
+      while (code[end] === '"') end++;
+      output.push(code.slice(i, end));
+      i = end;
+      continue;
+    }
     const triple=tripleStrings.find(d=>code.startsWith(d,i));
     if(triple){const end=consumeString(code,i,triple);output.push(code.slice(i,end));i=end;continue;}
     if(profile.strings.includes(code[i])){const end=consumeString(code,i,code[i]);output.push(code.slice(i,end));i=end;continue;}
