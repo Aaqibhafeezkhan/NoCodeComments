@@ -8,7 +8,7 @@ const profiles = {
   go:{name:'Go',extensions:['go'],line:['//'],block:[['/*','*/']],strings:['"',"'",'`']},
   rust:{name:'Rust',extensions:['rs'],line:['//'],block:[['/*','*/']],strings:['"',"'",'`']},
   swift:{name:'Swift',extensions:['swift'],line:['//'],block:[['/*','*/']],strings:['"',"'"]},
-  kotlin:{name:'Kotlin',extensions:['kt','kts'],line:['//'],block:[['/*','*/']],strings:['"',"'"]},
+  kotlin:{name:'Kotlin',extensions:['kt','kts'],line:['//'],block:[['/*','*/']],strings:['"',"'"],rawTriple:true},
   scala:{name:'Scala',extensions:['scala','sc'],line:['//'],block:[['/*','*/']],strings:['"',"'"]},
   dart:{name:'Dart',extensions:['dart'],line:['//'],block:[['/*','*/']],strings:['"',"'"]},
   groovy:{name:'Groovy',extensions:['groovy','gvy'],line:['//'],block:[['/*','*/']],strings:['"',"'"]},
