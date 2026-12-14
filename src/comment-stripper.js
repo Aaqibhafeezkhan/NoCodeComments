@@ -43,6 +43,13 @@ function consumeHeredoc(source, start) {
         if (after === undefined || !/[A-Za-z0-9_\u0080-\uFFFF]/.test(after)) return end + label.length;
       }
     }
+    // A nested heredoc or nowdoc inside an interpolation is string content of
+    // its own: a `}` in it does not close the outer expression, and a line that
+    // looks like the outer label does not end the outer heredoc (#60).
+    if (interpolating && source.startsWith('<<<', i)) {
+      const nested = consumeHeredoc(source, i);
+      if (nested > i) { i = nested; continue; }
+    }
     const char = source[i];
     if (depth === 0) {
       // A backslash escapes the next character, so `\{$` is not interpolation.

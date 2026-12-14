@@ -167,6 +167,33 @@ test('php keeps a nowdoc body whose text matches the closing label', () => {
   assert.equal(stripComments(code, 'php'), expected);
 });
 
+test('php keeps a nested heredoc body inside an interpolation', () => {
+  const code = [
+    '$t = <<<OUTER',
+    '{$values[<<<INNER',
+    '}',
+    'OUTER;',
+    '// keep',
+    'INNER',
+    ']}',
+    'OUTER;',
+    '// remove',
+  ].join('\n');
+  const expected = [
+    '$t = <<<OUTER',
+    '{$values[<<<INNER',
+    '}',
+    'OUTER;',
+    '// keep',
+    'INNER',
+    ']}',
+    'OUTER;',
+    '',
+  ].join('\n');
+
+  assert.equal(stripComments(code, 'php'), expected);
+});
+
 test('php preserves an unterminated heredoc instead of stripping inside it', () => {
   const code = '$t = <<<EOT\nline // keep\nline # keep\n';
 
