@@ -14,6 +14,97 @@ function appendLineBreaks(source,start,end,output){const removed=source.slice(st
 function matchesLineMarker(source,index,markers){for(const marker of markers.slice().sort((a,b)=>b.length-a.length))if(source.startsWith(marker,index))return marker;return'';}
 function consumeRegex(source,start){let i=start+1,inClass=false;while(i<source.length){if(source[i]==='\\'){i+=2;continue;}if(source[i]==='[')inClass=true;if(source[i]===']')inClass=false;if(source[i]==='/'&&!inClass){i+=1;while(/[a-z]/i.test(source[i]||''))i+=1;break;}if(/\r|\n/.test(source[i]))break;i+=1;}return i;}
 
+const heredocOpening = /<<<[ \t]*(?:"([A-Za-z_\u0080-\uFFFF][\w\u0080-\uFFFF]*)"|'([A-Za-z_\u0080-\uFFFF][\w\u0080-\uFFFF]*)'|([A-Za-z_\u0080-\uFFFF][\w\u0080-\uFFFF]*))[ \t]*(?:\r\n|\r|\n)/y;
+
+function startsHeredocInterpolation(source, index) {
+  return (source[index] === '{' && source[index + 1] === '$') ||
+    (source[index] === '$' && source[index + 1] === '{');
+}
+
+function consumeHeredoc(source, start) {
+  heredocOpening.lastIndex = start;
+  const opening = heredocOpening.exec(source);
+  if (!opening) return start;
+
+  const label = opening[1] || opening[2] || opening[3];
+  const bodyStart = start + opening[0].length;
+  const interpolating = !opening[2];
+  let i = bodyStart;
+  const frames = [];
+
+  while (i < source.length) {
+    if (frames.length === 0) {
+      const atLineStart = i === bodyStart || source[i - 1] === '\n' || source[i - 1] === '\r';
+      if (atLineStart) {
+        let end = i;
+        while (source[end] === ' ' || source[end] === '\t') end += 1;
+        if (source.startsWith(label, end)) {
+          const after = source[end + label.length];
+          if (after === undefined || !/[A-Za-z0-9_\u0080-\uFFFF]/.test(after)) return end + label.length;
+        }
+      }
+
+      if (interpolating && source[i] === '\\') { i += 2; continue; }
+      if (interpolating && startsHeredocInterpolation(source, i)) {
+        frames.push({ type: 'expression', depth: 1 });
+        i += 2;
+        continue;
+      }
+      i += 1;
+      continue;
+    }
+
+    const frame = frames[frames.length - 1];
+    const char = source[i];
+
+    if (frame.type === 'string') {
+      if (char === '\\') { i += 2; continue; }
+      if (char === frame.delimiter) { frames.pop(); i += 1; continue; }
+      if (frame.interpolates && startsHeredocInterpolation(source, i)) {
+        frames.push({ type: 'expression', depth: 1 });
+        i += 2;
+        continue;
+      }
+      i += 1;
+      continue;
+    }
+
+    if (source.startsWith('<<<', i)) {
+      const nested = consumeHeredoc(source, i);
+      if (nested > i) { i = nested; continue; }
+    }
+
+    if (char === "'" || char === '"' || char === String.fromCharCode(96)) {
+      frames.push({ type: 'string', delimiter: char, interpolates: char !== "'" });
+      i += 1;
+      continue;
+    }
+
+    if (char === '/' && source[i + 1] === '/') {
+      while (i < source.length && source[i] !== '\n' && source[i] !== '\r') i += 1;
+      continue;
+    }
+    if (char === '/' && source[i + 1] === '*') {
+      const close = source.indexOf('*/', i + 2);
+      i = close === -1 ? source.length : close + 2;
+      continue;
+    }
+    if (char === '#' && source[i + 1] !== '[') {
+      while (i < source.length && source[i] !== '\n' && source[i] !== '\r') i += 1;
+      continue;
+    }
+
+    if (char === '{') frame.depth += 1;
+    else if (char === '}') {
+      frame.depth -= 1;
+      if (frame.depth === 0) frames.pop();
+    }
+    i += 1;
+  }
+
+  // Keep an unterminated heredoc intact rather than guessing where it ends.
+  return source.length;
+}
 const dollarDelimiter = /\$(?:[A-Za-z_\u0080-\uFFFF][\w\u0080-\uFFFF]*)?\$/y;
 const delimiterCommand = /[ \t]*DELIMITER[ \t]+(\S+)[ \t]*(?=\r|\n|$)/iy;
 
@@ -56,6 +147,7 @@ export function stripComments(code,language='generic'){
     }
     const triple=tripleStrings.find(d=>code.startsWith(d,i));
     if(triple){const end=consumeString(code,i,triple);output.push(code.slice(i,end));i=end;continue;}
+    if(profile.heredoc&&code.startsWith('<<<',i)){const end=consumeHeredoc(code,i);if(end>i){output.push(code.slice(i,end));i=end;continue;}}
     if(profile.strings.includes(code[i])){const end=consumeString(code,i,code[i]);output.push(code.slice(i,end));i=end;continue;}
     if(profile.dollarQuotes&&!mysqlDollars&&code[i]==='$'){
       const end=consumeDollarQuote(code,i);

@@ -97,3 +97,181 @@ test('javascript treats optional return member access as division', () => {
 
   assert.equal(stripComments(code, 'javascript'), expected);
 });
+
+test('php keeps comment markers inside a heredoc body', () => {
+  const code = [
+    '<?php',
+    '// remove',
+    '$sql = <<<SQL',
+    '  # keep this line',
+    '  // keep this too',
+    '  /* keep this block */',
+    '  SQL;',
+    '$x = 1; // remove',
+  ].join('\n');
+  const expected = [
+    '<?php',
+    '',
+    '$sql = <<<SQL',
+    '  # keep this line',
+    '  // keep this too',
+    '  /* keep this block */',
+    '  SQL;',
+    '$x = 1; ',
+  ].join('\n');
+
+  assert.equal(stripComments(code, 'php'), expected);
+});
+
+test('php keeps a nowdoc body and an indented closing identifier', () => {
+  const code = "$t = <<<'EOT'\n  a // b\n    EOT;\n$y = 2; # remove";
+  const expected = "$t = <<<'EOT'\n  a // b\n    EOT;\n$y = 2; ";
+
+  assert.equal(stripComments(code, 'php'), expected);
+});
+
+test('php keeps a heredoc body whose label is quoted', () => {
+  const code = '$t = <<<"EOT"\n<?php /* keep */ ?>\nEOT;\n';
+  const expected = '$t = <<<"EOT"\n<?php /* keep */ ?>\nEOT;\n';
+
+  assert.equal(stripComments(code, 'php'), expected);
+});
+
+test('php keeps a heredoc body whose interpolated expression contains the closing label', () => {
+  const code = [
+    '$t = <<<EOT',
+    "{$values['",
+    'EOT;',
+    '// keep',
+    "']}",
+    'EOT;',
+    '// remove',
+  ].join('\n');
+  const expected = [
+    '$t = <<<EOT',
+    "{$values['",
+    'EOT;',
+    '// keep',
+    "']}",
+    'EOT;',
+    '',
+  ].join('\n');
+
+  assert.equal(stripComments(code, 'php'), expected);
+});
+
+test('php keeps a nowdoc body whose text matches the closing label', () => {
+  const code = ["$t = <<<'EOT'", 'EOT', 'keep', 'EOT;', '# remove'].join('\n');
+  const expected = ["$t = <<<'EOT'", 'EOT', 'keep', 'EOT;', ''].join('\n');
+
+  assert.equal(stripComments(code, 'php'), expected);
+});
+
+test('php keeps a nested heredoc body inside an interpolation', () => {
+  const code = [
+    '$t = <<<OUTER',
+    '{$values[<<<INNER',
+    '}',
+    'OUTER;',
+    '// keep',
+    'INNER',
+    ']}',
+    'OUTER;',
+    '// remove',
+  ].join('\n');
+  const expected = [
+    '$t = <<<OUTER',
+    '{$values[<<<INNER',
+    '}',
+    'OUTER;',
+    '// keep',
+    'INNER',
+    ']}',
+    'OUTER;',
+    '',
+  ].join('\n');
+
+  assert.equal(stripComments(code, 'php'), expected);
+});
+
+test('php reads a literal nested heredoc opener as heredoc text', () => {
+  const code = [
+    '$t = <<<OUTER',
+    '<<<INNER',
+    '// keep',
+    'OUTER;',
+    '// remove',
+  ].join('\n');
+  const expected = [
+    '$t = <<<OUTER',
+    '<<<INNER',
+    '// keep',
+    'OUTER;',
+    '',
+  ].join('\n');
+
+  assert.equal(stripComments(code, 'php'), expected);
+});
+
+test('php keeps a backtick command inside an interpolation', () => {
+  const code = [
+    '$t = <<<OUTER',
+    '{$x->m(`echo }',
+    'OUTER;',
+    '// keep`)}',
+    'OUTER;',
+    '// remove',
+  ].join('\n');
+  const expected = [
+    '$t = <<<OUTER',
+    '{$x->m(`echo }',
+    'OUTER;',
+    '// keep`)}',
+    'OUTER;',
+    '',
+  ].join('\n');
+
+  assert.equal(stripComments(code, 'php'), expected);
+});
+
+test('php keeps nested interpolation inside a quoted argument', () => {
+  const code = [
+    '$t = <<<OUTER',
+    '{$x->m("{$values["}"]}',
+    'OUTER;',
+    '// keep',
+    '")}',
+    'OUTER;',
+    '// remove',
+  ].join('\n');
+  const expected = [
+    '$t = <<<OUTER',
+    '{$x->m("{$values["}"]}',
+    'OUTER;',
+    '// keep',
+    '")}',
+    'OUTER;',
+    '',
+  ].join('\n');
+
+  assert.equal(stripComments(code, 'php'), expected);
+});
+
+test('php recognizes a heredoc closing identifier after a lone carriage return', () => {
+  const code = '$t = <<<EOT\nhello\rEOT;\r// remove\recho $t; # remove';
+  const expected = '$t = <<<EOT\nhello\rEOT;\r\recho $t; ';
+
+  assert.equal(stripComments(code, 'php'), expected);
+});
+
+test('php preserves an unterminated heredoc instead of stripping inside it', () => {
+  const code = '$t = <<<EOT\nline // keep\nline # keep\n';
+
+  assert.equal(stripComments(code, 'php'), code);
+});
+
+test('php still strips comments outside a heredoc on the same file', () => {
+  const code = '# remove\n$t = <<<EOT\n# keep\nEOT; /* remove */\n$z = 3;';
+
+  assert.equal(stripComments(code, 'php'), '\n$t = <<<EOT\n# keep\nEOT; \n$z = 3;');
+});
