@@ -136,6 +136,13 @@ export function stripComments(code,language='generic'){
         continue;
       }
     }
+    if (profile.scalaTriple && code.startsWith('"""', i)) {
+      const close = code.indexOf('"""', i + 3);
+      const end = close === -1 ? code.length : close + 3;
+      output.push(code.slice(i, end));
+      i = end;
+      continue;
+    }
     if (profile.rawTriple && code.startsWith('"""', i)) {
       // Kotlin backslashes are literal. Extra quotes before the closing three are content.
       const close = code.indexOf('"""', i + 3);
