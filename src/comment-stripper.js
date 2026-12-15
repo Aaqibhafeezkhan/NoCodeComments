@@ -9,6 +9,15 @@ function looksLikeRegexStart(source,index){const previous=previousSignificant(so
 
 function keywordCommentStart(source,index,keyword){if(source.slice(index,index+keyword.length).toUpperCase()!==keyword)return false;const before=source[index-1],after=source[index+keyword.length];return!isIdentifierChar(before)&&!isIdentifierChar(after);}
 function consumeString(source,start,delimiter){let i=start+delimiter.length;while(i<source.length){if(source.startsWith(delimiter,i))return i+delimiter.length;if(source[i]==='\\')i+=2;else i+=1;}return source.length;}
+const rustLifetime = /'(?:r#)?[_\p{XID_Start}]\p{XID_Continue}*/uy;
+
+function consumeRustLifetime(source, start) {
+  rustLifetime.lastIndex = start;
+  if (!rustLifetime.test(source)) return start;
+  // An apostrophe after the identifier belongs to a character literal, not a lifetime.
+  return source[rustLifetime.lastIndex] === "'" ? start : rustLifetime.lastIndex;
+}
+
 function consumeBlockComment(source,start,opening,closing){let i=start+opening.length;let depth=1;const nested=['/*','{-','/+','#=','#['].includes(opening);while(i<source.length){if(nested&&source.startsWith(opening,i)){depth+=1;i+=opening.length;continue;}if(source.startsWith(closing,i)){depth-=1;i+=closing.length;if(depth===0)return i;continue;}i+=1;}return source.length;}
 function appendLineBreaks(source,start,end,output){const removed=source.slice(start,end);const breaks=removed.match(/\r\n|\r|\n/g);if(breaks)output.push(breaks.join(''));}
 function matchesLineMarker(source,index,markers){for(const marker of markers.slice().sort((a,b)=>b.length-a.length))if(source.startsWith(marker,index))return marker;return'';}
@@ -177,6 +186,14 @@ export function stripComments(code,language='generic'){
     const triple=tripleStrings.find(d=>code.startsWith(d,i));
     if(triple){const end=consumeString(code,i,triple);output.push(code.slice(i,end));i=end;continue;}
     if(profile.heredoc&&code.startsWith('<<<',i)){const end=consumeHeredoc(code,i);if(end>i){output.push(code.slice(i,end));i=end;continue;}}
+    if (profile.rustLifetimes && code[i] === "'") {
+      const end = consumeRustLifetime(code, i);
+      if (end > i) {
+        output.push(code.slice(i, end));
+        i = end;
+        continue;
+      }
+    }
     if(profile.strings.includes(code[i])){const end=consumeString(code,i,code[i]);output.push(code.slice(i,end));i=end;continue;}
     if(profile.dollarQuotes&&!mysqlDollars&&code[i]==='$'){
       const end=consumeDollarQuote(code,i);
