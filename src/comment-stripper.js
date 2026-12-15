@@ -37,6 +37,78 @@ function consumeCppRawString(source, start) {
   return close === -1 ? source.length : close + terminator.length;
 }
 
+function swiftRawOpening(source, start) {
+  let quoteStart = start;
+  while (source[quoteStart] === '#') quoteStart += 1;
+  if (source[quoteStart] !== '"') return { end: quoteStart };
+  const hashes = source.slice(start, quoteStart);
+  let quote = '"';
+  if (source.startsWith('"""', quoteStart)) {
+    quote = '"""';
+    // A single-line raw literal can begin with quotes and still close on this line.
+    for (let i = quoteStart + 2; i < source.length && source[i] !== '\r' && source[i] !== '\n'; i += 1) {
+      if (source.startsWith('"' + hashes, i)) {
+        quote = '"';
+        break;
+      }
+    }
+  }
+  return { end: quoteStart + quote.length, close: quote + hashes, escape: '\\' + hashes, raw: true };
+}
+
+function consumeSwiftRawString(source, start) {
+  const opening = swiftRawOpening(source, start);
+  if (!opening.close) return opening.end;
+
+  // Interpolation is part of the preserved literal, but quotes inside its
+  // expressions must not be mistaken for the outer closing delimiter.
+  const frames = [opening];
+  let i = opening.end;
+  while (i < source.length) {
+    const frame = frames[frames.length - 1];
+    if (frame.close) {
+      if (source.startsWith(frame.close, i) && (!frame.raw || source[i + frame.close.length] !== '#')) {
+        i += frame.close.length;
+        frames.pop();
+        if (frames.length === 0) return i;
+      } else if (source.startsWith(frame.escape, i)) {
+        i += frame.escape.length;
+        if (source[i] === '(') frames.push({ depth: 1 });
+        i += 1;
+      } else {
+        i += 1;
+      }
+      continue;
+    }
+
+    if (source[i] === '#') {
+      const raw = swiftRawOpening(source, i);
+      if (raw.close) frames.push(raw);
+      i = raw.end;
+      continue;
+    }
+    if (source[i] === '"') {
+      const quote = source.startsWith('"""', i) ? '"""' : '"';
+      frames.push({ close: quote, escape: '\\' });
+      i += quote.length;
+      continue;
+    }
+    if (source.startsWith('/*', i)) {
+      i = consumeBlockComment(source, i, '/*', '*/');
+      continue;
+    }
+    if (source.startsWith('//', i)) {
+      while (i < source.length && source[i] !== '\r' && source[i] !== '\n') i += 1;
+      continue;
+    }
+    if (source[i] === '(') frame.depth += 1;
+    else if (source[i] === ')' && --frame.depth === 0) frames.pop();
+    i += 1;
+  }
+
+  return source.length;
+}
+
 const heredocOpening = /<<<[ \t]*(?:"([A-Za-z_\u0080-\uFFFF][\w\u0080-\uFFFF]*)"|'([A-Za-z_\u0080-\uFFFF][\w\u0080-\uFFFF]*)'|([A-Za-z_\u0080-\uFFFF][\w\u0080-\uFFFF]*))[ \t]*(?:\r\n|\r|\n)/y;
 
 function startsHeredocInterpolation(source, index) {
@@ -166,6 +238,12 @@ export function stripComments(code,language='generic'){
         i = end;
         continue;
       }
+    }
+    if (profile.swiftRaw && code[i] === '#') {
+      const end = consumeSwiftRawString(code, i);
+      output.push(code.slice(i, end));
+      i = end;
+      continue;
     }
     if (profile.scalaTriple && code.startsWith('"""', i)) {
       const close = code.indexOf('"""', i + 3);
