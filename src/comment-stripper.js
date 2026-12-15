@@ -14,6 +14,20 @@ function appendLineBreaks(source,start,end,output){const removed=source.slice(st
 function matchesLineMarker(source,index,markers){for(const marker of markers.slice().sort((a,b)=>b.length-a.length))if(source.startsWith(marker,index))return marker;return'';}
 function consumeRegex(source,start){let i=start+1,inClass=false;while(i<source.length){if(source[i]==='\\'){i+=2;continue;}if(source[i]==='[')inClass=true;if(source[i]===']')inClass=false;if(source[i]==='/'&&!inClass){i+=1;while(/[a-z]/i.test(source[i]||''))i+=1;break;}if(/\r|\n/.test(source[i]))break;i+=1;}return i;}
 
+const cppRawOpening = /(?:u8|[uUL])?R"([^()\\]{0,16})\(/y;
+
+function consumeCppRawString(source, start) {
+  if (start > 0 && /[\w$\u0080-\uFFFF]/.test(source[start - 1])) return start;
+  cppRawOpening.lastIndex = start;
+  const opening = cppRawOpening.exec(source);
+  // Delimiters must also be printable ASCII without spaces.
+  if (!opening || /[^!-~]/.test(opening[1])) return start;
+
+  const terminator = ')' + opening[1] + '"';
+  const close = source.indexOf(terminator, cppRawOpening.lastIndex);
+  return close === -1 ? source.length : close + terminator.length;
+}
+
 const heredocOpening = /<<<[ \t]*(?:"([A-Za-z_\u0080-\uFFFF][\w\u0080-\uFFFF]*)"|'([A-Za-z_\u0080-\uFFFF][\w\u0080-\uFFFF]*)'|([A-Za-z_\u0080-\uFFFF][\w\u0080-\uFFFF]*))[ \t]*(?:\r\n|\r|\n)/y;
 
 function startsHeredocInterpolation(source, index) {
@@ -133,6 +147,14 @@ export function stripComments(code,language='generic'){
         mysqlDollars = command[1] === '$$';
         output.push(command[0]);
         i += command[0].length;
+        continue;
+      }
+    }
+    if (profile.cppRaw && /[RuUL]/.test(code[i])) {
+      const end = consumeCppRawString(code, i);
+      if (end > i) {
+        output.push(code.slice(i, end));
+        i = end;
         continue;
       }
     }
