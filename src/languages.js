@@ -9,7 +9,7 @@ const profiles = {
   rust:{name:'Rust',extensions:['rs'],line:['//'],block:[['/*','*/']],strings:['"',"'",'`']},
   swift:{name:'Swift',extensions:['swift'],line:['//'],block:[['/*','*/']],strings:['"',"'"]},
   kotlin:{name:'Kotlin',extensions:['kt','kts'],line:['//'],block:[['/*','*/']],strings:['"',"'"],rawTriple:true},
-  scala:{name:'Scala',extensions:['scala','sc'],line:['//'],block:[['/*','*/']],strings:['"',"'"]},
+  scala:{name:'Scala',extensions:['scala','sc'],line:['//'],block:[['/*','*/']],strings:['"',"'"],scalaTriple:true},
   dart:{name:'Dart',extensions:['dart'],line:['//'],block:[['/*','*/']],strings:['"',"'"]},
   groovy:{name:'Groovy',extensions:['groovy','gvy'],line:['//'],block:[['/*','*/']],strings:['"',"'"]},
   php:{name:'PHP',extensions:['php','phtml'],line:['//','#'],block:[['/*','*/']],strings:['"',"'"],regex:true,heredoc:true},
