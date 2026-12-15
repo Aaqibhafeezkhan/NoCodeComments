@@ -1,10 +1,10 @@
 const profiles = {
   javascript:{name:'JavaScript',extensions:['js','jsx','mjs','cjs'],line:['//'],block:[['/*','*/']],strings:['"',"'",'`'],regex:true},
   typescript:{name:'TypeScript',extensions:['ts','tsx'],line:['//'],block:[['/*','*/']],strings:['"',"'",'`'],regex:true},
-  java:{name:'Java',extensions:['java'],line:['//'],block:[['/*','*/']],strings:['"',"'"]},
+  java:{name:'Java',javaTextBlocks:true,extensions:['java'],line:['//'],block:[['/*','*/']],strings:['"',"'"]},
   c:{name:'C',extensions:['c','h'],line:['//'],block:[['/*','*/']],strings:['"',"'"]},
   cpp:{name:'C++',cppRaw:true,extensions:['cc','cpp','cxx','hpp','hh','hxx'],line:['//'],block:[['/*','*/']],strings:['"',"'"]},
-  csharp:{name:'C#',extensions:['cs'],line:['//'],block:[['/*','*/']],strings:['"',"'"]},
+  csharp:{name:'C#',csharpStrings:true,extensions:['cs'],line:['//'],block:[['/*','*/']],strings:['"',"'"]},
   go:{name:'Go',extensions:['go'],line:['//'],block:[['/*','*/']],strings:['"',"'",'`']},
   rust:{name:'Rust',rustLifetimes:true,extensions:['rs'],line:['//'],block:[['/*','*/']],strings:['"',"'",'`']},
   swift:{name:'Swift',swiftRaw:true,extensions:['swift'],line:['//'],block:[['/*','*/']],strings:['"',"'"]},

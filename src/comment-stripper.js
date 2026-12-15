@@ -9,6 +9,142 @@ function looksLikeRegexStart(source,index){const previous=previousSignificant(so
 
 function keywordCommentStart(source,index,keyword){if(source.slice(index,index+keyword.length).toUpperCase()!==keyword)return false;const before=source[index-1],after=source[index+keyword.length];return!isIdentifierChar(before)&&!isIdentifierChar(after);}
 function consumeString(source,start,delimiter){let i=start+delimiter.length;while(i<source.length){if(source.startsWith(delimiter,i))return i+delimiter.length;if(source[i]==='\\')i+=2;else i+=1;}return source.length;}
+
+function consumeJavaTextBlock(source, start) {
+  let i = start + 3;
+  while (i < source.length) {
+    // An escaped quote cannot begin the closing delimiter.
+    if (source[i] === '\\') {
+      i += 2;
+      continue;
+    }
+    if (source.startsWith('"""', i)) return i + 3;
+    i += 1;
+  }
+  return source.length;
+}
+
+function csharpStringOpening(source, start) {
+  if (start > 0 && isIdentifierChar(source[start - 1])) return null;
+
+  let i = start;
+  let interpolated = false;
+  let verbatim = false;
+  if (source[i] === '$') {
+    interpolated = true;
+    i += 1;
+    if (source[i] === '@') {
+      verbatim = true;
+      i += 1;
+    }
+  } else if (source[i] === '@') {
+    verbatim = true;
+    i += 1;
+    if (source[i] === '$') {
+      interpolated = true;
+      i += 1;
+    }
+  } else {
+    return null;
+  }
+
+  if (source[i] !== '"') return null;
+  return { quoteIndex: i, interpolated, verbatim };
+}
+
+function consumeCSharpInterpolationExpression(source, start) {
+  let i = start;
+  let braceDepth = 0;
+  let conditionalDepth = 0;
+
+  while (i < source.length) {
+    if (source.startsWith('//', i)) {
+      while (i < source.length && source[i] !== '\r' && source[i] !== '\n') i += 1;
+      continue;
+    }
+    if (source.startsWith('/*', i)) {
+      const close = source.indexOf('*/', i + 2);
+      if (close === -1) return source.length;
+      i = close + 2;
+      continue;
+    }
+
+    const char = source[i];
+    if (char === '"' || char === "'") {
+      i = consumeString(source, i, char);
+      continue;
+    }
+    if (char === '$' || char === '@') {
+      const nestedStringEnd = consumeCSharpString(source, i);
+      if (nestedStringEnd > i) {
+        i = nestedStringEnd;
+        continue;
+      }
+    }
+
+    if (char === '{') {
+      braceDepth += 1;
+      i += 1;
+      continue;
+    }
+    if (char === '}') {
+      if (braceDepth === 0) return i + 1;
+      braceDepth -= 1;
+      i += 1;
+      continue;
+    }
+
+    // Do not mistake the ':' in a conditional expression for a format separator.
+    if (braceDepth === 0 && char === '?' &&
+        source[i + 1] !== '?' && source[i + 1] !== '.' && source[i + 1] !== '[') {
+      conditionalDepth += 1;
+    } else if (braceDepth === 0 && char === ':' && conditionalDepth > 0) {
+      conditionalDepth -= 1;
+    }
+    i += 1;
+  }
+
+  return source.length;
+}
+
+function consumeCSharpString(source, start) {
+  const opening = csharpStringOpening(source, start);
+  if (!opening) return start;
+
+  let i = opening.quoteIndex + 1;
+  while (i < source.length) {
+    const char = source[i];
+    if (opening.verbatim && char === '"') {
+      if (source[i + 1] === '"') {
+        i += 2;
+        continue;
+      }
+      return i + 1;
+    }
+    if (!opening.verbatim && char === '\\') {
+      i += 2;
+      continue;
+    }
+    if (opening.interpolated && char === '{') {
+      if (source[i + 1] === '{') {
+        i += 2;
+        continue;
+      }
+      i = consumeCSharpInterpolationExpression(source, i + 1);
+      continue;
+    }
+    if (opening.interpolated && char === '}' && source[i + 1] === '}') {
+      i += 2;
+      continue;
+    }
+    if (!opening.verbatim && char === '"') return i + 1;
+    i += 1;
+  }
+
+  // Preserve unterminated literals rather than guessing where they end.
+  return source.length;
+}
+
 const rustLifetime = /'(?:r#)?[_\p{XID_Start}]\p{XID_Continue}*/uy;
 
 function consumeRustLifetime(source, start) {
@@ -228,6 +364,20 @@ export function stripComments(code,language='generic'){
         mysqlDollars = command[1] === '$$';
         output.push(command[0]);
         i += command[0].length;
+        continue;
+      }
+    }
+    if (profile.javaTextBlocks && code.startsWith('"""', i)) {
+      const end = consumeJavaTextBlock(code, i);
+      output.push(code.slice(i, end));
+      i = end;
+      continue;
+    }
+    if (profile.csharpStrings && (code[i] === '$' || code[i] === '@')) {
+      const end = consumeCSharpString(code, i);
+      if (end > i) {
+        output.push(code.slice(i, end));
+        i = end;
         continue;
       }
     }
