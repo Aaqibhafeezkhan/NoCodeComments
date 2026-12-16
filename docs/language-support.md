@@ -35,6 +35,8 @@ Raw, byte, Unicode and formatted string prefixes are scanned by preserving the p
 
 ## JavaScript and TypeScript
 
+The scanner preserves template text, including escaped backticks and escaped `\${` sequences. Inside `${...}`, it strips comments while tracking nested braces, strings, regex literals and nested templates. If the template or an interpolation is left open, the scanner keeps the original text from the opening backtick through the end of the input.
+
 Regex-literal detection is heuristic. Ambiguous slash expressions, newer syntax, decorators, JSX edge cases and TypeScript-specific grammar may require explicit review. Use representative tests before relying on transformations in production.
 
 ## File processing safety
