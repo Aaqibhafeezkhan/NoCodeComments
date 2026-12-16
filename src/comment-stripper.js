@@ -350,6 +350,81 @@ function consumeDollarQuote(source, start) {
   return close === -1 ? source.length : close + delimiter.length;
 }
 
+// What may come before a YAML block scalar indicator on its line: indentation,
+// sequence or complex-key markers, a document start, a mapping key, then any tags or anchors.
+const yamlBlockPrefix = /^( *)((?:[-?][ \t]+)*)(?:---[ \t]+)?(?:(.*:)[ \t]+)?((?:[!&][^ \t]*[ \t]+)*)$/;
+// The header: | or >, then chomping and indentation indicators in either order.
+const yamlBlockHeader = /[|>](?:[1-9][+-]?|[+-][1-9]?)?(?=[ \t]|\r|\n|$)/y;
+
+function lineIndent(source, start) {
+  let i = start;
+  while (source[i] === ' ') i += 1;
+  return i - start;
+}
+
+function nextLineStart(source, index) {
+  let i = index;
+  while (i < source.length && source[i] !== '\n' && source[i] !== '\r') i += 1;
+  if (source[i] === '\r' && source[i + 1] === '\n') return i + 2;
+  return i < source.length ? i + 1 : i;
+}
+
+function isBlankLine(source, start) {
+  let i = start;
+  while (source[i] === ' ' || source[i] === '\t') i += 1;
+  return i >= source.length || source[i] === '\n' || source[i] === '\r';
+}
+
+// Returns null unless a YAML literal (|) or folded (>) block scalar starts at `start`.
+// Otherwise returns where its header comment starts (if any), where the header line
+// ends, and where the scalar content ends. Lines inside the content are data, even
+// when they begin with #.
+function consumeYamlBlockScalar(source, start) {
+  let lineStart = start;
+  while (lineStart > 0 && source[lineStart - 1] !== '\n' && source[lineStart - 1] !== '\r') lineStart -= 1;
+  const prefix = yamlBlockPrefix.exec(source.slice(lineStart, start));
+  if (!prefix) return null;
+
+  yamlBlockHeader.lastIndex = start;
+  const header = yamlBlockHeader.exec(source)?.[0];
+  if (!header) return null;
+
+  let i = start + header.length;
+  while (source[i] === ' ' || source[i] === '\t') i += 1;
+  const commentStart = source[i] === '#' ? i : -1;
+  while (i < source.length && source[i] !== '\n' && source[i] !== '\r') {
+    if (commentStart === -1) return null;
+    i += 1;
+  }
+  const lineEnd = i;
+
+  // The indentation of the node that owns the scalar: the key's column, or the column
+  // of the last sequence entry marker, or (for a bare indicator) one less than the line's.
+  const [, indent, markers, key] = prefix;
+  let parentIndent = indent.length - 1;
+  if (key !== undefined) parentIndent = indent.length + markers.length;
+  else if (markers) parentIndent = indent.length + markers.trimEnd().length - 1;
+
+  const explicit = header.match(/[1-9]/);
+  let contentIndent = explicit ? parentIndent + Number(explicit[0]) : -1;
+  let contentEnd = lineEnd;
+  for (let line = nextLineStart(source, lineEnd); line < source.length; line = nextLineStart(source, line)) {
+    if (isBlankLine(source, line)) continue;
+    const width = lineIndent(source, line);
+    if (contentIndent === -1) contentIndent = width > parentIndent ? width : Number.POSITIVE_INFINITY;
+    if (width < contentIndent) break;
+    contentEnd = nextLineStart(source, line);
+  }
+  // Content runs to the end of its last more-indented line; the line break there is kept.
+  if (contentEnd > lineEnd) {
+    let trimmed = contentEnd;
+    if (source[trimmed - 1] === '\n') trimmed -= 1;
+    if (source[trimmed - 1] === '\r') trimmed -= 1;
+    contentEnd = trimmed;
+  }
+  return { commentStart, lineEnd, end: contentEnd };
+}
+
 export function stripComments(code,language='generic'){
   if(typeof code!=='string'||code.length===0)return code;
   const profile=resolveLanguage(language),output=[];
@@ -364,6 +439,15 @@ export function stripComments(code,language='generic'){
         mysqlDollars = command[1] === '$$';
         output.push(command[0]);
         i += command[0].length;
+        continue;
+      }
+    }
+    if (profile.yamlBlockScalars && (code[i] === '|' || code[i] === '>')) {
+      const scalar = consumeYamlBlockScalar(code, i);
+      if (scalar) {
+        output.push(code.slice(i, scalar.commentStart === -1 ? scalar.lineEnd : scalar.commentStart));
+        output.push(code.slice(scalar.lineEnd, scalar.end));
+        i = scalar.end;
         continue;
       }
     }
