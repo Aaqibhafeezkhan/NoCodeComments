@@ -10,6 +10,23 @@ function looksLikeRegexStart(source,index){const previous=previousSignificant(so
 function keywordCommentStart(source,index,keyword){if(source.slice(index,index+keyword.length).toUpperCase()!==keyword)return false;const before=source[index-1],after=source[index+keyword.length];return!isIdentifierChar(before)&&!isIdentifierChar(after);}
 function consumeString(source,start,delimiter){let i=start+delimiter.length;while(i<source.length){if(source.startsWith(delimiter,i))return i+delimiter.length;if(source[i]==='\\')i+=2;else i+=1;}return source.length;}
 
+const powerShellHereOpening = /@(["'])[^\S\r\n]*(?:\r\n?|\n)/y;
+
+function consumePowerShellHereString(source, start) {
+  powerShellHereOpening.lastIndex = start;
+  const opening = powerShellHereOpening.exec(source);
+  if (!opening) return start;
+
+  // A matching quote followed by @ ends the literal only in column one.
+  const terminator = opening[1] + '@';
+  let close = source.indexOf(terminator, powerShellHereOpening.lastIndex);
+  while (close !== -1) {
+    if (source[close - 1] === '\n' || source[close - 1] === '\r') return close + terminator.length;
+    close = source.indexOf(terminator, close + terminator.length);
+  }
+  return source.length;
+}
+
 function consumeJavaTextBlock(source, start) {
   let i = start + 3;
   while (i < source.length) {
@@ -644,6 +661,14 @@ export function stripComments(code,language='generic'){
       output.push(code.slice(i, end));
       i = end;
       continue;
+    }
+    if (profile.powerShellHereStrings && code[i] === '@') {
+      const end = consumePowerShellHereString(code, i);
+      if (end > i) {
+        output.push(code.slice(i, end));
+        i = end;
+        continue;
+      }
     }
     if (profile.csharpStrings && (code[i] === '$' || code[i] === '@')) {
       const end = consumeCSharpString(code, i);

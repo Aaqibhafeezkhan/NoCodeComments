@@ -21,7 +21,7 @@ const profiles = {
   perl:{name:'Perl',extensions:['pl','pm'],line:['#'],block:[],strings:['"',"'"],regex:true},
   r:{name:'R',extensions:['r','rmd'],line:['#'],block:[],strings:['"',"'"]},
   shell:{name:'Shell',extensions:['sh','bash','zsh','fish','ksh'],line:['#'],block:[],strings:['"',"'"]},
-  powershell:{name:'PowerShell',extensions:['ps1','psm1','psd1'],line:['#'],block:[['<#','#>']],strings:['"',"'"]},
+  powershell:{name:'PowerShell',powerShellHereStrings:true,extensions:['ps1','psm1','psd1'],line:['#'],block:[['<#','#>']],strings:['"',"'"]},
   yaml:{name:'YAML',yamlBlockScalars:true,extensions:['yml','yaml'],line:['#'],block:[],strings:['"',"'"]},
   dockerfile:{name:'Dockerfile',extensions:['dockerfile'],line:['#'],block:[],strings:['"',"'"]},
   sql:{name:'SQL',extensions:['sql'],line:['--'],block:[['/*','*/']],strings:['"',"'"],dollarQuotes:true},
