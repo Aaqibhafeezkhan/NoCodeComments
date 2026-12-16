@@ -317,3 +317,40 @@ test('dockerfile preserves an unterminated heredoc', () => {
   const code = 'RUN <<EOF\n# keep\n';
   assert.equal(stripComments(code, 'dockerfile'), code);
 });
+
+
+test('dockerfile preserves heredoc bodies when the opener is on a continued line', () => {
+  const code = [
+    'FROM alpine',
+    'RUN echo preparing \\',
+    "    <<'EOF'",
+    '# This line is part of the command input',
+    'echo ready # also literal',
+    'EOF',
+    '# remove',
+    'RUN echo done',
+  ].join('\n');
+  const expected = [
+    'FROM alpine',
+    'RUN echo preparing \\',
+    "    <<'EOF'",
+    '# This line is part of the command input',
+    'echo ready # also literal',
+    'EOF',
+    '',
+    'RUN echo done',
+  ].join('\n');
+  assert.equal(stripComments(code, 'dockerfile'), expected);
+});
+
+test('dockerfile preserves heredocs whose openers span continued lines', () => {
+  const code = 'COPY <<ONE \\\n    <<TWO /app/\n# first\nONE\n# second\nTWO\n# remove\n';
+  const expected = 'COPY <<ONE \\\n    <<TWO /app/\n# first\nONE\n# second\nTWO\n\n';
+  assert.equal(stripComments(code, 'dockerfile'), expected);
+});
+
+test('dockerfile does not treat a continued non-heredoc instruction as a heredoc', () => {
+  const code = 'ENV MESSAGE=hello \\\n    <<EOF\n# remove\nEOF\n';
+  const expected = 'ENV MESSAGE=hello \\\n    <<EOF\n\nEOF\n';
+  assert.equal(stripComments(code, 'dockerfile'), expected);
+});

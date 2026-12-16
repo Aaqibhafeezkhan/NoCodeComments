@@ -1,4 +1,4 @@
-import { resolveLanguage } from './languages.js';
+import { profiles, resolveLanguage } from './languages.js';
 
 function isIdentifierChar(char){return Boolean(char)&&/[\w$]/.test(char);}
 function previousSignificant(source,index){let i=index-1;while(i>=0&&/\s/.test(source[i]))i-=1;return i>=0?source[i]:'';}
@@ -9,6 +9,23 @@ function looksLikeRegexStart(source,index){const previous=previousSignificant(so
 
 function keywordCommentStart(source,index,keyword){if(source.slice(index,index+keyword.length).toUpperCase()!==keyword)return false;const before=source[index-1],after=source[index+keyword.length];return!isIdentifierChar(before)&&!isIdentifierChar(after);}
 function consumeString(source,start,delimiter){let i=start+delimiter.length;while(i<source.length){if(source.startsWith(delimiter,i))return i+delimiter.length;if(source[i]==='\\')i+=2;else i+=1;}return source.length;}
+
+const powerShellHereOpening = /@(["'])[^\S\r\n]*(?:\r\n?|\n)/y;
+
+function consumePowerShellHereString(source, start) {
+  powerShellHereOpening.lastIndex = start;
+  const opening = powerShellHereOpening.exec(source);
+  if (!opening) return start;
+
+  // A matching quote followed by @ ends the literal only in column one.
+  const terminator = opening[1] + '@';
+  let close = source.indexOf(terminator, powerShellHereOpening.lastIndex);
+  while (close !== -1) {
+    if (source[close - 1] === '\n' || source[close - 1] === '\r') return close + terminator.length;
+    close = source.indexOf(terminator, close + terminator.length);
+  }
+  return source.length;
+}
 
 function consumeJavaTextBlock(source, start) {
   let i = start + 3;
@@ -157,7 +174,106 @@ function consumeRustLifetime(source, start) {
 function consumeBlockComment(source,start,opening,closing){let i=start+opening.length;let depth=1;const nested=['/*','{-','/+','#=','#['].includes(opening);while(i<source.length){if(nested&&source.startsWith(opening,i)){depth+=1;i+=opening.length;continue;}if(source.startsWith(closing,i)){depth-=1;i+=closing.length;if(depth===0)return i;continue;}i+=1;}return source.length;}
 function appendLineBreaks(source,start,end,output){const removed=source.slice(start,end);const breaks=removed.match(/\r\n|\r|\n/g);if(breaks)output.push(breaks.join(''));}
 function matchesLineMarker(source,index,markers){for(const marker of markers.slice().sort((a,b)=>b.length-a.length))if(source.startsWith(marker,index))return marker;return'';}
-function consumeRegex(source,start){let i=start+1,inClass=false;while(i<source.length){if(source[i]==='\\'){i+=2;continue;}if(source[i]==='[')inClass=true;if(source[i]===']')inClass=false;if(source[i]==='/'&&!inClass){i+=1;while(/[a-z]/i.test(source[i]||''))i+=1;break;}if(/\r|\n/.test(source[i]))break;i+=1;}return i;}
+function consumeRegex(source, start, requireClose = false) {
+  let i = start + 1;
+  let inClass = false;
+  const lineBreak = requireClose ? /[\r\n\u2028\u2029]/ : /[\r\n]/;
+  while (i < source.length) {
+    if (source[i] === '\\') {
+      if (requireClose && lineBreak.test(source[i + 1])) return -1;
+      i += 2;
+      continue;
+    }
+    if (source[i] === '[') inClass = true;
+    if (source[i] === ']') inClass = false;
+    if (source[i] === '/' && !inClass) {
+      i += 1;
+      while (/[a-z]/i.test(source[i] || '')) i += 1;
+      return i;
+    }
+    if (lineBreak.test(source[i])) break;
+    i += 1;
+  }
+  return requireClose ? -1 : i;
+}
+
+// Removing a block comment must not turn e.g. "return/**/x" into "returnx".
+const joinedTemplateTokens = /[$\p{ID_Continue}]{2}|\d\.|\+\+|--|\/[a-z/*]/u;
+
+function stripTemplateLiteral(source, start, output) {
+  const checkpoint = output.length;
+  // Each open template is either in literal text (0) or a braced expression.
+  const depths = [0];
+  let copyFrom = start;
+  let i = start + 1;
+  let tokenEnd = i;
+  while (i < source.length) {
+    const top = depths.length - 1;
+    const char = source[i];
+    if (depths[top] === 0) {
+      if (char === '\\') {
+        i += 2;
+      } else if (source.startsWith('${', i)) {
+        depths[top] = 1;
+        i += 2;
+        tokenEnd = i;
+      } else if (char === '`') {
+        i += 1;
+        depths.pop();
+        if (!depths.length) {
+          output.push(source.slice(copyFrom, i));
+          return i;
+        }
+        tokenEnd = i;
+      } else {
+        i += 1;
+      }
+      continue;
+    }
+
+    if (source.startsWith('//', i) || source.startsWith('/*', i)) {
+      if (copyFrom < i) output.push(source.slice(copyFrom, i));
+      if (source[i + 1] === '/') {
+        while (i < source.length && !/[\r\n\u2028\u2029]/.test(source[i])) i += 1;
+      } else {
+        const close = source.indexOf('*/', i + 2);
+        if (close === -1) break;
+        const breaks = source.slice(i, close).replace(/[^\r\n\u2028\u2029]/g, '');
+        i = close + 2;
+        if (breaks) output.push(breaks);
+        else if (joinedTemplateTokens.test(output[output.length - 1].slice(-1) + source.charAt(i))) output.push(' ');
+      }
+      copyFrom = i;
+      continue;
+    }
+
+    // Ignore comments and whitespace when deciding between division and a regex.
+    if (char === '/') {
+      const afterObject = depths[top] === 1 && source[tokenEnd - 1] === '}';
+      if (afterObject || !looksLikeRegexStart(source, tokenEnd)) {
+        // A division operator can itself be followed by a regex operand.
+        tokenEnd = 0;
+        i += 1;
+        continue;
+      }
+      i = consumeRegex(source, i, true);
+      if (i === -1) break;
+    } else if (char === '"' || char === "'") {
+      i = consumeString(source, i, char);
+    } else {
+      if (char === '`') depths.push(0);
+      if (char === '{') depths[top] += 1;
+      if (char === '}') depths[top] -= 1;
+      i += 1;
+    }
+    if (!/\s/.test(char)) tokenEnd = i;
+  }
+
+  // Discard edits inside the entire unfinished template, including nested ones.
+  output.length = checkpoint;
+  output.push(source.slice(start));
+  return source.length;
+}
 
 const cppRawOpening = /(?:u8|[uUL])?R"([^()\\]{0,16})\(/y;
 
@@ -243,6 +359,65 @@ function consumeSwiftRawString(source, start) {
   }
 
   return source.length;
+}
+
+function shellHeredocOpening(source, start) {
+  // The three characters in a here-string (<<<) cannot start a heredoc.
+  if (source[start - 1] === '<' || source[start + 2] === '<') return null;
+  const stripTabs = source[start + 2] === '-';
+  let i = start + (stripTabs ? 3 : 2);
+  while (source[i] === ' ' || source[i] === '\t') i += 1;
+  if (source[i] === '#') return null;
+
+  // Remove quoting from the delimiter word only. Its spelling in the source stays intact.
+  const wordStart = i;
+  let delimiter = '', quote = '', quoted = false;
+  for (; i < source.length && !/[\r\n]/.test(source[i]); i += 1) {
+    const char = source[i];
+    if (!quote && /[ \t;|&<>()]/.test(char)) break;
+    if (!quote && (char === '"' || char === "'")) {
+      quoted = true;
+      quote = char;
+    } else if (char === quote) {
+      quote = '';
+    } else if (char === '\\' && quote !== "'") {
+      if (/[\r\n]/.test(source[i + 1])) {
+        i += source.startsWith('\r\n', i + 1) ? 2 : 1;
+      } else if (quote && !/["$\\\x60]/.test(source[i + 1])) {
+        delimiter += char;
+      } else {
+        if (i + 1 === source.length) return null;
+        quoted = true;
+        delimiter += source[++i];
+      }
+    } else {
+      delimiter += char;
+    }
+  }
+  return quote || i === wordStart ? null : { delimiter, quoted, stripTabs, end: i };
+}
+
+function consumeShellHeredocs(source, newline, pending) {
+  let i = newline;
+  for (const { delimiter, quoted, stripTabs } of pending) {
+    while (i < source.length) {
+      i += source.startsWith('\r\n', i) ? 2 : 1;
+      const start = i;
+      // Unquoted bodies join backslash-newline pairs before testing for the delimiter.
+      while (i < source.length && source[i] !== '\r' && source[i] !== '\n') {
+        if (!quoted && source[i] === '\\' && i + 1 < source.length) {
+          i += source.startsWith('\r\n', i + 1) ? 3 : 2;
+        } else {
+          i += 1;
+        }
+      }
+      let line = source.slice(start, i);
+      if (!quoted) line = line.replace(/\\(?:\r\n?|\n)/g, '');
+      if (stripTabs) line = line.replace(/^\t+/, '');
+      if (line === delimiter) break;
+    }
+  }
+  return i;
 }
 
 const heredocOpening = /<<<[ \t]*(?:"([A-Za-z_\u0080-\uFFFF][\w\u0080-\uFFFF]*)"|'([A-Za-z_\u0080-\uFFFF][\w\u0080-\uFFFF]*)'|([A-Za-z_\u0080-\uFFFF][\w\u0080-\uFFFF]*))[ \t]*(?:\r\n|\r|\n)/y;
@@ -338,33 +513,64 @@ function consumeHeredoc(source, start) {
 }
 
 function consumeDockerHeredoc(source, start) {
-  const lineStart = Math.max(source.lastIndexOf('\n', start - 1), source.lastIndexOf('\r', start - 1)) + 1;
-  if (!/^[ \t]*(?:RUN|COPY|ADD)\b/i.test(source.slice(lineStart, start))) return start;
+  // The second or third '<' of a here-string (<<<) is not an opener.
+  if (source[start - 1] === '<') return start;
 
-  let lineEnd = start;
-  while (lineEnd < source.length && source[lineEnd] !== '\n' && source[lineEnd] !== '\r') lineEnd += 1;
-  const instruction = source.slice(start, lineEnd);
+  const lineBounds = (index) => {
+    let lineStart = index;
+    while (lineStart > 0 && source[lineStart - 1] !== '\n' && source[lineStart - 1] !== '\r') lineStart -= 1;
+    let lineEnd = index;
+    while (lineEnd < source.length && source[lineEnd] !== '\n' && source[lineEnd] !== '\r') lineEnd += 1;
+    return { lineStart, lineEnd };
+  };
+  // Dockerfile's default escape joins a line ending in a backslash with the next.
+  const continues = ({ lineStart, lineEnd }) => /\\[ \t]*$/.test(source.slice(lineStart, lineEnd));
+
+  // A heredoc belongs to the logical instruction, which may span physical
+  // lines joined by backslash continuations, so the opener can sit on a
+  // later line than RUN/COPY/ADD. Walk back to where the instruction starts.
+  let instruction = lineBounds(start);
+  while (instruction.lineStart > 0) {
+    let prevEnd = instruction.lineStart - 1;
+    if (source[prevEnd] === '\n' && source[prevEnd - 1] === '\r') prevEnd -= 1;
+    const prev = lineBounds(prevEnd);
+    if (!continues(prev)) break;
+    instruction = prev;
+  }
+  if (!/^[ \t]*(?:RUN|COPY|ADD)\b/i.test(source.slice(instruction.lineStart, start))) return start;
+
+  // The bodies begin after the last physical line of the instruction, and
+  // further openers may appear on its continued lines.
+  let last = lineBounds(start);
+  while (continues(last) && last.lineEnd < source.length) {
+    const nextStart = nextLineStart(source, last.lineEnd);
+    if (nextStart >= source.length) break;
+    last = lineBounds(nextStart);
+  }
+
+  const text = source.slice(start, last.lineEnd);
   const openers = [];
   const opening = /<<(-)?[ \t]*(?:'([^'\s]+)'|"([^"\s]+)"|([A-Za-z_][\w.-]*))/y;
   let quote = '';
-  for (let pos = 0; pos < instruction.length; pos += 1) {
-    const char = instruction[pos];
+  for (let pos = 0; pos < text.length; pos += 1) {
+    const char = text[pos];
     if (quote) {
       if (char === '\\') pos += 1;
       else if (char === quote) quote = '';
       continue;
     }
     if (char === '"' || char === "'") { quote = char; continue; }
-    if (!instruction.startsWith('<<', pos)) continue;
+    if (!text.startsWith('<<', pos)) continue;
+    if (text[pos - 1] === '<' || text[pos + 2] === '<') continue;
     opening.lastIndex = pos;
-    const match = opening.exec(instruction);
+    const match = opening.exec(text);
     if (!match) continue;
     openers.push({ delimiter: match[2] || match[3] || match[4], stripTabs: Boolean(match[1]) });
     pos = opening.lastIndex - 1;
   }
   if (openers.length === 0) return start;
 
-  let i = lineEnd;
+  let i = last.lineEnd;
   if (source[i] === '\r' && source[i + 1] === '\n') i += 2;
   else if (source[i] === '\r' || source[i] === '\n') i += 1;
   else return source.length;
@@ -404,12 +610,117 @@ function consumeDollarQuote(source, start) {
   return close === -1 ? source.length : close + delimiter.length;
 }
 
+// What may come before a YAML block scalar indicator on its line: indentation,
+// sequence or complex-key markers, a document start, a mapping key, then any tags or anchors.
+const yamlBlockPrefix = /^( *)((?:[-?][ \t]+)*)(?:---[ \t]+)?(?:(.*:)[ \t]+)?((?:[!&][^ \t]*[ \t]+)*)$/;
+// The header: | or >, then chomping and indentation indicators in either order.
+const yamlBlockHeader = /[|>](?:[1-9][+-]?|[+-][1-9]?)?(?=[ \t]|\r|\n|$)/y;
+
+function lineIndent(source, start) {
+  let i = start;
+  while (source[i] === ' ') i += 1;
+  return i - start;
+}
+
+function nextLineStart(source, index) {
+  let i = index;
+  while (i < source.length && source[i] !== '\n' && source[i] !== '\r') i += 1;
+  if (source[i] === '\r' && source[i + 1] === '\n') return i + 2;
+  return i < source.length ? i + 1 : i;
+}
+
+function isBlankLine(source, start) {
+  let i = start;
+  while (source[i] === ' ' || source[i] === '\t') i += 1;
+  return i >= source.length || source[i] === '\n' || source[i] === '\r';
+}
+
+// Returns null unless a YAML literal (|) or folded (>) block scalar starts at `start`.
+// Otherwise returns where its header comment starts (if any), where the header line
+// ends, and where the scalar content ends. Lines inside the content are data, even
+// when they begin with #.
+function consumeYamlBlockScalar(source, start) {
+  let lineStart = start;
+  while (lineStart > 0 && source[lineStart - 1] !== '\n' && source[lineStart - 1] !== '\r') lineStart -= 1;
+  const prefix = yamlBlockPrefix.exec(source.slice(lineStart, start));
+  if (!prefix) return null;
+
+  yamlBlockHeader.lastIndex = start;
+  const header = yamlBlockHeader.exec(source)?.[0];
+  if (!header) return null;
+
+  let i = start + header.length;
+  while (source[i] === ' ' || source[i] === '\t') i += 1;
+  const commentStart = source[i] === '#' ? i : -1;
+  while (i < source.length && source[i] !== '\n' && source[i] !== '\r') {
+    if (commentStart === -1) return null;
+    i += 1;
+  }
+  const lineEnd = i;
+
+  // The indentation of the node that owns the scalar: the key's column, or the column
+  // of the last sequence entry marker, or (for a bare indicator) one less than the line's.
+  const [, indent, markers, key] = prefix;
+  let parentIndent = indent.length - 1;
+  if (key !== undefined) parentIndent = indent.length + markers.length;
+  else if (markers) parentIndent = indent.length + markers.trimEnd().length - 1;
+
+  const explicit = header.match(/[1-9]/);
+  let contentIndent = explicit ? parentIndent + Number(explicit[0]) : -1;
+  let contentEnd = lineEnd;
+  for (let line = nextLineStart(source, lineEnd); line < source.length; line = nextLineStart(source, line)) {
+    if (isBlankLine(source, line)) continue;
+    const width = lineIndent(source, line);
+    if (contentIndent === -1) contentIndent = width > parentIndent ? width : Number.POSITIVE_INFINITY;
+    if (width < contentIndent) break;
+    contentEnd = nextLineStart(source, line);
+  }
+  // Content runs to the end of its last more-indented line; the line break there is kept.
+  if (contentEnd > lineEnd) {
+    let trimmed = contentEnd;
+    if (source[trimmed - 1] === '\n') trimmed -= 1;
+    if (source[trimmed - 1] === '\r') trimmed -= 1;
+    contentEnd = trimmed;
+  }
+  return { commentStart, lineEnd, end: contentEnd };
+}
+
 export function stripComments(code,language='generic'){
   if(typeof code!=='string'||code.length===0)return code;
   const profile=resolveLanguage(language),output=[];
+  const shellHeredocs = profile === profiles.shell ? [] : null;
+  let arithmeticDepth = 0;
   let mysqlDollars = false;
   const tripleStrings=profile.triple?['"""',"'''"]:[];let i=0;
   while(i<code.length){
+    if (shellHeredocs) {
+      if (code[i] === '\\') {
+        const end = i + (code.startsWith('\r\n', i + 1) ? 3 : 2);
+        output.push(code.slice(i, end));
+        i = end;
+        continue;
+      }
+      // Within ((...)) and $((...)), << is an arithmetic shift.
+      if (code[i] === '(' && (arithmeticDepth || code[i + 1] === '(')) arithmeticDepth += 1;
+      if (code[i] === ')' && arithmeticDepth) arithmeticDepth -= 1;
+      if (!arithmeticDepth && code.startsWith('<<', i)) {
+        const opening = shellHeredocOpening(code, i);
+        if (opening) {
+          shellHeredocs.push(opening);
+          output.push(code.slice(i, opening.end));
+          i = opening.end;
+          continue;
+        }
+      }
+      // Finish scanning the command (including any comment) before reading the bodies.
+      if (shellHeredocs.length && (code[i] === '\r' || code[i] === '\n')) {
+        const end = consumeShellHeredocs(code, i, shellHeredocs);
+        shellHeredocs.length = 0;
+        output.push(code.slice(i, end));
+        i = end;
+        continue;
+      }
+    }
     // Only inspect complete lines reached outside strings and comments.
     if (profile.dollarQuotes && (i === 0 || code[i - 1] === '\n' || code[i - 1] === '\r')) {
       delimiterCommand.lastIndex = i;
@@ -421,11 +732,28 @@ export function stripComments(code,language='generic'){
         continue;
       }
     }
+    if (profile.yamlBlockScalars && (code[i] === '|' || code[i] === '>')) {
+      const scalar = consumeYamlBlockScalar(code, i);
+      if (scalar) {
+        output.push(code.slice(i, scalar.commentStart === -1 ? scalar.lineEnd : scalar.commentStart));
+        output.push(code.slice(scalar.lineEnd, scalar.end));
+        i = scalar.end;
+        continue;
+      }
+    }
     if (profile.javaTextBlocks && code.startsWith('"""', i)) {
       const end = consumeJavaTextBlock(code, i);
       output.push(code.slice(i, end));
       i = end;
       continue;
+    }
+    if (profile.powerShellHereStrings && code[i] === '@') {
+      const end = consumePowerShellHereString(code, i);
+      if (end > i) {
+        output.push(code.slice(i, end));
+        i = end;
+        continue;
+      }
     }
     if (profile.csharpStrings && (code[i] === '$' || code[i] === '@')) {
       const end = consumeCSharpString(code, i);
@@ -476,6 +804,10 @@ export function stripComments(code,language='generic'){
         i = end;
         continue;
       }
+    }
+    if (profile.templateLiterals && code[i] === '`') {
+      i = stripTemplateLiteral(code, i, output);
+      continue;
     }
     if(profile.strings.includes(code[i])){const end=consumeString(code,i,code[i]);output.push(code.slice(i,end));i=end;continue;}
     if(profile.dollarQuotes&&!mysqlDollars&&code[i]==='$'){
