@@ -336,6 +336,60 @@ function consumeHeredoc(source, start) {
   // Keep an unterminated heredoc intact rather than guessing where it ends.
   return source.length;
 }
+
+function consumeDockerHeredoc(source, start) {
+  const lineStart = Math.max(source.lastIndexOf('\n', start - 1), source.lastIndexOf('\r', start - 1)) + 1;
+  if (!/^[ \t]*(?:RUN|COPY|ADD)\b/i.test(source.slice(lineStart, start))) return start;
+
+  let lineEnd = start;
+  while (lineEnd < source.length && source[lineEnd] !== '\n' && source[lineEnd] !== '\r') lineEnd += 1;
+  const instruction = source.slice(start, lineEnd);
+  const openers = [];
+  const opening = /<<(-)?[ \t]*(?:'([^'\s]+)'|"([^"\s]+)"|([A-Za-z_][\w.-]*))/y;
+  let quote = '';
+  for (let pos = 0; pos < instruction.length; pos += 1) {
+    const char = instruction[pos];
+    if (quote) {
+      if (char === '\\') pos += 1;
+      else if (char === quote) quote = '';
+      continue;
+    }
+    if (char === '"' || char === "'") { quote = char; continue; }
+    if (!instruction.startsWith('<<', pos)) continue;
+    opening.lastIndex = pos;
+    const match = opening.exec(instruction);
+    if (!match) continue;
+    openers.push({ delimiter: match[2] || match[3] || match[4], stripTabs: Boolean(match[1]) });
+    pos = opening.lastIndex - 1;
+  }
+  if (openers.length === 0) return start;
+
+  let i = lineEnd;
+  if (source[i] === '\r' && source[i + 1] === '\n') i += 2;
+  else if (source[i] === '\r' || source[i] === '\n') i += 1;
+  else return source.length;
+
+  for (const { delimiter, stripTabs } of openers) {
+    let terminated = false;
+    while (i <= source.length) {
+      let end = i;
+      while (end < source.length && source[end] !== '\n' && source[end] !== '\r') end += 1;
+      const line = source.slice(i, end);
+      const candidate = stripTabs ? line.replace(/^\t+/, '') : line;
+      if (candidate === delimiter) {
+        i = end;
+        terminated = true;
+        break;
+      }
+      if (end >= source.length) return source.length;
+      i = end + ((source[end] === '\r' && source[end + 1] === '\n') ? 2 : 1);
+    }
+    if (!terminated) return source.length;
+    if (i < source.length) i += (source[i] === '\r' && source[i + 1] === '\n') ? 2 : 1;
+  }
+  return i;
+}
+
 const dollarDelimiter = /\$(?:[A-Za-z_\u0080-\uFFFF][\w\u0080-\uFFFF]*)?\$/y;
 const delimiterCommand = /[ \t]*DELIMITER[ \t]+(\S+)[ \t]*(?=\r|\n|$)/iy;
 
@@ -413,6 +467,7 @@ export function stripComments(code,language='generic'){
     }
     const triple=tripleStrings.find(d=>code.startsWith(d,i));
     if(triple){const end=consumeString(code,i,triple);output.push(code.slice(i,end));i=end;continue;}
+    if(profile.dockerHeredoc&&code.startsWith('<<',i)){const end=consumeDockerHeredoc(code,i);if(end>i){output.push(code.slice(i,end));i=end;continue;}}
     if(profile.heredoc&&code.startsWith('<<<',i)){const end=consumeHeredoc(code,i);if(end>i){output.push(code.slice(i,end));i=end;continue;}}
     if (profile.rustLifetimes && code[i] === "'") {
       const end = consumeRustLifetime(code, i);
