@@ -9,7 +9,7 @@ NoCodeComments uses conservative lexical scanning. It is not a compiler, AST tra
 | JavaScript / TypeScript | \`//\` | \`/* ... */\` | quoted strings, templates and heuristic regex literals |
 | C++ | `//` | `/* ... */` | single/double quotes and raw strings such as `R"tag(...)tag"` |
 | Java, C, C#, Go, Rust, Swift, Kotlin, Scala, Dart, Groovy, D, Solidity | \`//\` | \`/* ... */\` | single/double quotes |
-| Python, Ruby, Perl, R, Shell, PowerShell, YAML, Dockerfile, Elixir | \`#\` or language-specific | profile-dependent | single/double quotes; Python triple strings |
+| Python, Ruby, Perl, R, Shell, PowerShell, YAML, Dockerfile, Elixir | \`#\` or language-specific | profile-dependent | single/double quotes; Python triple strings; YAML literal (`\|`) and folded (`>`) block scalars |
 | CSS, HTML, XML, JSONC | profile-dependent | CSS/JSONC block comments; HTML/XML markup comments | quoted strings |
 | SQL | `--` | `/* ... */` | single/double quotes and PostgreSQL dollar quotes |
 | PL/SQL | `--` | `/* ... */` | single/double quotes |
@@ -25,6 +25,10 @@ In a MySQL script, a standalone `DELIMITER $$` line suspends dollar quoting unti
 
 Files ending in `.pls`, `.pkb` or `.pks` select the PL/SQL profile, where `$$PLSQL_LINE` and similar directives leave the rest of the file open to comment removal. For Oracle scripts saved as `.sql`, select PL/SQL or pass `--language plsql`.
 
+## Shell here-documents
+
+The Shell profile preserves the body of `<<EOF`, `<<'EOF'` and `<<"EOF"` through a line matching the delimiter exactly. With `<<-`, the scanner ignores leading tabs when matching the delimiter and keeps the original indentation in the output. It leaves substitutions inside the body untouched. If the closing line is missing, it preserves the remaining input.
+
 ## Python strings
 
 Raw, byte, Unicode and formatted string prefixes are scanned by preserving the prefix characters and then consuming the quoted literal. The scanner protects literal portions of f-strings but does not parse Python expressions embedded inside f-strings. Avoid using it on f-strings whose expression sections contain comment-like syntax or complex nested grammar.
@@ -34,6 +38,8 @@ Raw, byte, Unicode and formatted string prefixes are scanned by preserving the p
 The scanner preserves [single- and double-quoted here-strings](https://learn.microsoft.com/en-us/powershell/scripting/lang-spec/chapter-02#2352-string-literals), including comment markers and line endings. Only whitespace may follow `@'` or `@"` on the opening line. The matching `'@` or `"@` must start in the first column. If it is missing, the remaining input is preserved. The scanner treats the body as literal text, including interpolation expressions.
 
 ## JavaScript and TypeScript
+
+The scanner preserves template text, including escaped backticks and escaped `\${` sequences. Inside `${...}`, it strips comments while tracking nested braces, strings, regex literals and nested templates. If the template or an interpolation is left open, the scanner keeps the original text from the opening backtick through the end of the input.
 
 Regex-literal detection is heuristic. Ambiguous slash expressions, newer syntax, decorators, JSX edge cases and TypeScript-specific grammar may require explicit review. Use representative tests before relying on transformations in production.
 
