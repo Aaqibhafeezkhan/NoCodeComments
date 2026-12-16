@@ -25,6 +25,10 @@ In a MySQL script, a standalone `DELIMITER $$` line suspends dollar quoting unti
 
 Files ending in `.pls`, `.pkb` or `.pks` select the PL/SQL profile, where `$$PLSQL_LINE` and similar directives leave the rest of the file open to comment removal. For Oracle scripts saved as `.sql`, select PL/SQL or pass `--language plsql`.
 
+## Shell here-documents
+
+The Shell profile preserves the body of `<<EOF`, `<<'EOF'` and `<<"EOF"` through a line matching the delimiter exactly. With `<<-`, the scanner ignores leading tabs when matching the delimiter and keeps the original indentation in the output. It leaves substitutions inside the body untouched. If the closing line is missing, it preserves the remaining input.
+
 ## Python strings
 
 Raw, byte, Unicode and formatted string prefixes are scanned by preserving the prefix characters and then consuming the quoted literal. The scanner protects literal portions of f-strings but does not parse Python expressions embedded inside f-strings. Avoid using it on f-strings whose expression sections contain comment-like syntax or complex nested grammar.
