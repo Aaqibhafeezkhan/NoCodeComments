@@ -1,4 +1,4 @@
-import { resolveLanguage } from './languages.js';
+import { profiles, resolveLanguage } from './languages.js';
 
 function isIdentifierChar(char){return Boolean(char)&&/[\w$]/.test(char);}
 function previousSignificant(source,index){let i=index-1;while(i>=0&&/\s/.test(source[i]))i-=1;return i>=0?source[i]:'';}
@@ -245,6 +245,65 @@ function consumeSwiftRawString(source, start) {
   return source.length;
 }
 
+function shellHeredocOpening(source, start) {
+  // The three characters in a here-string (<<<) cannot start a heredoc.
+  if (source[start - 1] === '<' || source[start + 2] === '<') return null;
+  const stripTabs = source[start + 2] === '-';
+  let i = start + (stripTabs ? 3 : 2);
+  while (source[i] === ' ' || source[i] === '\t') i += 1;
+  if (source[i] === '#') return null;
+
+  // Remove quoting from the delimiter word only. Its spelling in the source stays intact.
+  const wordStart = i;
+  let delimiter = '', quote = '', quoted = false;
+  for (; i < source.length && !/[\r\n]/.test(source[i]); i += 1) {
+    const char = source[i];
+    if (!quote && /[ \t;|&<>()]/.test(char)) break;
+    if (!quote && (char === '"' || char === "'")) {
+      quoted = true;
+      quote = char;
+    } else if (char === quote) {
+      quote = '';
+    } else if (char === '\\' && quote !== "'") {
+      if (/[\r\n]/.test(source[i + 1])) {
+        i += source.startsWith('\r\n', i + 1) ? 2 : 1;
+      } else if (quote && !/["$\\\x60]/.test(source[i + 1])) {
+        delimiter += char;
+      } else {
+        if (i + 1 === source.length) return null;
+        quoted = true;
+        delimiter += source[++i];
+      }
+    } else {
+      delimiter += char;
+    }
+  }
+  return quote || i === wordStart ? null : { delimiter, quoted, stripTabs, end: i };
+}
+
+function consumeShellHeredocs(source, newline, pending) {
+  let i = newline;
+  for (const { delimiter, quoted, stripTabs } of pending) {
+    while (i < source.length) {
+      i += source.startsWith('\r\n', i) ? 2 : 1;
+      const start = i;
+      // Unquoted bodies join backslash-newline pairs before testing for the delimiter.
+      while (i < source.length && source[i] !== '\r' && source[i] !== '\n') {
+        if (!quoted && source[i] === '\\' && i + 1 < source.length) {
+          i += source.startsWith('\r\n', i + 1) ? 3 : 2;
+        } else {
+          i += 1;
+        }
+      }
+      let line = source.slice(start, i);
+      if (!quoted) line = line.replace(/\\(?:\r\n?|\n)/g, '');
+      if (stripTabs) line = line.replace(/^\t+/, '');
+      if (line === delimiter) break;
+    }
+  }
+  return i;
+}
+
 const heredocOpening = /<<<[ \t]*(?:"([A-Za-z_\u0080-\uFFFF][\w\u0080-\uFFFF]*)"|'([A-Za-z_\u0080-\uFFFF][\w\u0080-\uFFFF]*)'|([A-Za-z_\u0080-\uFFFF][\w\u0080-\uFFFF]*))[ \t]*(?:\r\n|\r|\n)/y;
 
 function startsHeredocInterpolation(source, index) {
@@ -428,9 +487,39 @@ function consumeYamlBlockScalar(source, start) {
 export function stripComments(code,language='generic'){
   if(typeof code!=='string'||code.length===0)return code;
   const profile=resolveLanguage(language),output=[];
+  const shellHeredocs = profile === profiles.shell ? [] : null;
+  let arithmeticDepth = 0;
   let mysqlDollars = false;
   const tripleStrings=profile.triple?['"""',"'''"]:[];let i=0;
   while(i<code.length){
+    if (shellHeredocs) {
+      if (code[i] === '\\') {
+        const end = i + (code.startsWith('\r\n', i + 1) ? 3 : 2);
+        output.push(code.slice(i, end));
+        i = end;
+        continue;
+      }
+      // Within ((...)) and $((...)), << is an arithmetic shift.
+      if (code[i] === '(' && (arithmeticDepth || code[i + 1] === '(')) arithmeticDepth += 1;
+      if (code[i] === ')' && arithmeticDepth) arithmeticDepth -= 1;
+      if (!arithmeticDepth && code.startsWith('<<', i)) {
+        const opening = shellHeredocOpening(code, i);
+        if (opening) {
+          shellHeredocs.push(opening);
+          output.push(code.slice(i, opening.end));
+          i = opening.end;
+          continue;
+        }
+      }
+      // Finish scanning the command (including any comment) before reading the bodies.
+      if (shellHeredocs.length && (code[i] === '\r' || code[i] === '\n')) {
+        const end = consumeShellHeredocs(code, i, shellHeredocs);
+        shellHeredocs.length = 0;
+        output.push(code.slice(i, end));
+        i = end;
+        continue;
+      }
+    }
     // Only inspect complete lines reached outside strings and comments.
     if (profile.dollarQuotes && (i === 0 || code[i - 1] === '\n' || code[i - 1] === '\r')) {
       delimiterCommand.lastIndex = i;
