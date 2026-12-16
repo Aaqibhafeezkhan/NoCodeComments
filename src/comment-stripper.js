@@ -157,7 +157,106 @@ function consumeRustLifetime(source, start) {
 function consumeBlockComment(source,start,opening,closing){let i=start+opening.length;let depth=1;const nested=['/*','{-','/+','#=','#['].includes(opening);while(i<source.length){if(nested&&source.startsWith(opening,i)){depth+=1;i+=opening.length;continue;}if(source.startsWith(closing,i)){depth-=1;i+=closing.length;if(depth===0)return i;continue;}i+=1;}return source.length;}
 function appendLineBreaks(source,start,end,output){const removed=source.slice(start,end);const breaks=removed.match(/\r\n|\r|\n/g);if(breaks)output.push(breaks.join(''));}
 function matchesLineMarker(source,index,markers){for(const marker of markers.slice().sort((a,b)=>b.length-a.length))if(source.startsWith(marker,index))return marker;return'';}
-function consumeRegex(source,start){let i=start+1,inClass=false;while(i<source.length){if(source[i]==='\\'){i+=2;continue;}if(source[i]==='[')inClass=true;if(source[i]===']')inClass=false;if(source[i]==='/'&&!inClass){i+=1;while(/[a-z]/i.test(source[i]||''))i+=1;break;}if(/\r|\n/.test(source[i]))break;i+=1;}return i;}
+function consumeRegex(source, start, requireClose = false) {
+  let i = start + 1;
+  let inClass = false;
+  const lineBreak = requireClose ? /[\r\n\u2028\u2029]/ : /[\r\n]/;
+  while (i < source.length) {
+    if (source[i] === '\\') {
+      if (requireClose && lineBreak.test(source[i + 1])) return -1;
+      i += 2;
+      continue;
+    }
+    if (source[i] === '[') inClass = true;
+    if (source[i] === ']') inClass = false;
+    if (source[i] === '/' && !inClass) {
+      i += 1;
+      while (/[a-z]/i.test(source[i] || '')) i += 1;
+      return i;
+    }
+    if (lineBreak.test(source[i])) break;
+    i += 1;
+  }
+  return requireClose ? -1 : i;
+}
+
+// Removing a block comment must not turn e.g. "return/**/x" into "returnx".
+const joinedTemplateTokens = /[$\p{ID_Continue}]{2}|\d\.|\+\+|--|\/[a-z/*]/u;
+
+function stripTemplateLiteral(source, start, output) {
+  const checkpoint = output.length;
+  // Each open template is either in literal text (0) or a braced expression.
+  const depths = [0];
+  let copyFrom = start;
+  let i = start + 1;
+  let tokenEnd = i;
+  while (i < source.length) {
+    const top = depths.length - 1;
+    const char = source[i];
+    if (depths[top] === 0) {
+      if (char === '\\') {
+        i += 2;
+      } else if (source.startsWith('${', i)) {
+        depths[top] = 1;
+        i += 2;
+        tokenEnd = i;
+      } else if (char === '`') {
+        i += 1;
+        depths.pop();
+        if (!depths.length) {
+          output.push(source.slice(copyFrom, i));
+          return i;
+        }
+        tokenEnd = i;
+      } else {
+        i += 1;
+      }
+      continue;
+    }
+
+    if (source.startsWith('//', i) || source.startsWith('/*', i)) {
+      if (copyFrom < i) output.push(source.slice(copyFrom, i));
+      if (source[i + 1] === '/') {
+        while (i < source.length && !/[\r\n\u2028\u2029]/.test(source[i])) i += 1;
+      } else {
+        const close = source.indexOf('*/', i + 2);
+        if (close === -1) break;
+        const breaks = source.slice(i, close).replace(/[^\r\n\u2028\u2029]/g, '');
+        i = close + 2;
+        if (breaks) output.push(breaks);
+        else if (joinedTemplateTokens.test(output[output.length - 1].slice(-1) + source.charAt(i))) output.push(' ');
+      }
+      copyFrom = i;
+      continue;
+    }
+
+    // Ignore comments and whitespace when deciding between division and a regex.
+    if (char === '/') {
+      const afterObject = depths[top] === 1 && source[tokenEnd - 1] === '}';
+      if (afterObject || !looksLikeRegexStart(source, tokenEnd)) {
+        // A division operator can itself be followed by a regex operand.
+        tokenEnd = 0;
+        i += 1;
+        continue;
+      }
+      i = consumeRegex(source, i, true);
+      if (i === -1) break;
+    } else if (char === '"' || char === "'") {
+      i = consumeString(source, i, char);
+    } else {
+      if (char === '`') depths.push(0);
+      if (char === '{') depths[top] += 1;
+      if (char === '}') depths[top] -= 1;
+      i += 1;
+    }
+    if (!/\s/.test(char)) tokenEnd = i;
+  }
+
+  // Discard edits inside the entire unfinished template, including nested ones.
+  output.length = checkpoint;
+  output.push(source.slice(start));
+  return source.length;
+}
 
 const cppRawOpening = /(?:u8|[uUL])?R"([^()\\]{0,16})\(/y;
 
@@ -421,6 +520,10 @@ export function stripComments(code,language='generic'){
         i = end;
         continue;
       }
+    }
+    if (profile.templateLiterals && code[i] === '`') {
+      i = stripTemplateLiteral(code, i, output);
+      continue;
     }
     if(profile.strings.includes(code[i])){const end=consumeString(code,i,code[i]);output.push(code.slice(i,end));i=end;continue;}
     if(profile.dollarQuotes&&!mysqlDollars&&code[i]==='$'){
