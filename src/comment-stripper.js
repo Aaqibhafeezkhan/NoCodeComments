@@ -88,7 +88,8 @@ function consumeCSharpInterpolationExpression(source, start) {
 
     const char = source[i];
     if (char === '"' || char === "'") {
-      i = consumeString(source, i, char);
+      const rawEnd = char === '"' ? consumeCSharpRawString(source, i) : i;
+      i = rawEnd > i ? rawEnd : consumeString(source, i, char);
       continue;
     }
     if (char === '$' || char === '@') {
@@ -124,7 +125,47 @@ function consumeCSharpInterpolationExpression(source, start) {
   return source.length;
 }
 
+// C# 11 raw string literal: optional $ prefix(es), then three or more quotes.
+// Returns the end index, or `start` when no raw string begins here.
+function consumeCSharpRawString(source, start) {
+  let i = start;
+  while (source[i] === '$') i += 1;
+  const dollars = i - start;
+  const quoteStart = i;
+  while (source[i] === '"') i += 1;
+  const quotes = i - quoteStart;
+  if (quotes < 3) return start;
+
+  while (i < source.length) {
+    const char = source[i];
+    if (char === '"') {
+      let run = 0;
+      while (source[i + run] === '"') run += 1;
+      i += run;
+      if (run >= quotes) return i;
+      continue;
+    }
+    if (dollars && char === '{') {
+      let run = 0;
+      while (source[i + run] === '{') run += 1;
+      i += run;
+      if (run >= dollars) {
+        i = consumeCSharpInterpolationExpression(source, i);
+        // The expression consumed one closing brace; a $$ literal needs matching extras.
+        for (let extra = 1; extra < dollars && source[i] === '}'; extra += 1) i += 1;
+      }
+      continue;
+    }
+    i += 1;
+  }
+
+  // Preserve unterminated literals rather than guessing where they end.
+  return source.length;
+}
+
 function consumeCSharpString(source, start) {
+  const raw = consumeCSharpRawString(source, start);
+  if (raw > start) return raw;
   const opening = csharpStringOpening(source, start);
   if (!opening) return start;
 
@@ -767,7 +808,7 @@ export function stripComments(code,language='generic'){
         continue;
       }
     }
-    if (profile.csharpStrings && (code[i] === '$' || code[i] === '@')) {
+    if (profile.csharpStrings && (code[i] === '$' || code[i] === '@' || code[i] === '"')) {
       const end = consumeCSharpString(code, i);
       if (end > i) {
         output.push(code.slice(i, end));
