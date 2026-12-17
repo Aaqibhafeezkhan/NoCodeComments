@@ -806,7 +806,21 @@ export function stripComments(code,language='generic'){
       continue;
     }
     const triple=tripleStrings.find(d=>code.startsWith(d,i));
-    if(triple){const end=consumeString(code,i,triple);output.push(code.slice(i,end));i=end;continue;}
+    if (triple) {
+      const raw = profile === profiles.dart && (code[i - 1] === 'r' || code[i - 1] === 'R')
+        && !isIdentifierChar(code[i - 2]);
+      let end;
+      if (raw) {
+        // A backslash immediately before a raw closing delimiter is literal.
+        const close = code.indexOf(triple, i + triple.length);
+        end = close === -1 ? code.length : close + triple.length;
+      } else {
+        end = consumeString(code, i, triple);
+      }
+      output.push(code.slice(i, end));
+      i = end;
+      continue;
+    }
     if(profile.dockerHeredoc&&code.startsWith('<<',i)){const end=consumeDockerHeredoc(code,i);if(end>i){output.push(code.slice(i,end));i=end;continue;}}
     if(profile.heredoc&&code.startsWith('<<<',i)){const end=consumeHeredoc(code,i);if(end>i){output.push(code.slice(i,end));i=end;continue;}}
     if (profile.rustRaw && (code[i] === 'r' || code[i] === 'b')) {
