@@ -511,6 +511,91 @@ function consumeHeredoc(source, start) {
   // Keep an unterminated heredoc intact rather than guessing where it ends.
   return source.length;
 }
+
+function consumeDockerHeredoc(source, start) {
+  // The second or third '<' of a here-string (<<<) is not an opener.
+  if (source[start - 1] === '<') return start;
+
+  const lineBounds = (index) => {
+    let lineStart = index;
+    while (lineStart > 0 && source[lineStart - 1] !== '\n' && source[lineStart - 1] !== '\r') lineStart -= 1;
+    let lineEnd = index;
+    while (lineEnd < source.length && source[lineEnd] !== '\n' && source[lineEnd] !== '\r') lineEnd += 1;
+    return { lineStart, lineEnd };
+  };
+  // Dockerfile's default escape joins a line ending in a backslash with the next.
+  const continues = ({ lineStart, lineEnd }) => /\\[ \t]*$/.test(source.slice(lineStart, lineEnd));
+
+  // A heredoc belongs to the logical instruction, which may span physical
+  // lines joined by backslash continuations, so the opener can sit on a
+  // later line than RUN/COPY/ADD. Walk back to where the instruction starts.
+  let instruction = lineBounds(start);
+  while (instruction.lineStart > 0) {
+    let prevEnd = instruction.lineStart - 1;
+    if (source[prevEnd] === '\n' && source[prevEnd - 1] === '\r') prevEnd -= 1;
+    const prev = lineBounds(prevEnd);
+    if (!continues(prev)) break;
+    instruction = prev;
+  }
+  if (!/^[ \t]*(?:RUN|COPY|ADD)\b/i.test(source.slice(instruction.lineStart, start))) return start;
+
+  // The bodies begin after the last physical line of the instruction, and
+  // further openers may appear on its continued lines.
+  let last = lineBounds(start);
+  while (continues(last) && last.lineEnd < source.length) {
+    const nextStart = nextLineStart(source, last.lineEnd);
+    if (nextStart >= source.length) break;
+    last = lineBounds(nextStart);
+  }
+
+  const text = source.slice(start, last.lineEnd);
+  const openers = [];
+  const opening = /<<(-)?[ \t]*(?:'([^'\s]+)'|"([^"\s]+)"|([A-Za-z_][\w.-]*))/y;
+  let quote = '';
+  for (let pos = 0; pos < text.length; pos += 1) {
+    const char = text[pos];
+    if (quote) {
+      if (char === '\\') pos += 1;
+      else if (char === quote) quote = '';
+      continue;
+    }
+    if (char === '"' || char === "'") { quote = char; continue; }
+    if (!text.startsWith('<<', pos)) continue;
+    if (text[pos - 1] === '<' || text[pos + 2] === '<') continue;
+    opening.lastIndex = pos;
+    const match = opening.exec(text);
+    if (!match) continue;
+    openers.push({ delimiter: match[2] || match[3] || match[4], stripTabs: Boolean(match[1]) });
+    pos = opening.lastIndex - 1;
+  }
+  if (openers.length === 0) return start;
+
+  let i = last.lineEnd;
+  if (source[i] === '\r' && source[i + 1] === '\n') i += 2;
+  else if (source[i] === '\r' || source[i] === '\n') i += 1;
+  else return source.length;
+
+  for (const { delimiter, stripTabs } of openers) {
+    let terminated = false;
+    while (i <= source.length) {
+      let end = i;
+      while (end < source.length && source[end] !== '\n' && source[end] !== '\r') end += 1;
+      const line = source.slice(i, end);
+      const candidate = stripTabs ? line.replace(/^\t+/, '') : line;
+      if (candidate === delimiter) {
+        i = end;
+        terminated = true;
+        break;
+      }
+      if (end >= source.length) return source.length;
+      i = end + ((source[end] === '\r' && source[end + 1] === '\n') ? 2 : 1);
+    }
+    if (!terminated) return source.length;
+    if (i < source.length) i += (source[i] === '\r' && source[i + 1] === '\n') ? 2 : 1;
+  }
+  return i;
+}
+
 const dollarDelimiter = /\$(?:[A-Za-z_\u0080-\uFFFF][\w\u0080-\uFFFF]*)?\$/y;
 const delimiterCommand = /[ \t]*DELIMITER[ \t]+(\S+)[ \t]*(?=\r|\n|$)/iy;
 
@@ -710,6 +795,7 @@ export function stripComments(code,language='generic'){
     }
     const triple=tripleStrings.find(d=>code.startsWith(d,i));
     if(triple){const end=consumeString(code,i,triple);output.push(code.slice(i,end));i=end;continue;}
+    if(profile.dockerHeredoc&&code.startsWith('<<',i)){const end=consumeDockerHeredoc(code,i);if(end>i){output.push(code.slice(i,end));i=end;continue;}}
     if(profile.heredoc&&code.startsWith('<<<',i)){const end=consumeHeredoc(code,i);if(end>i){output.push(code.slice(i,end));i=end;continue;}}
     if (profile.rustLifetimes && code[i] === "'") {
       const end = consumeRustLifetime(code, i);

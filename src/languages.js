@@ -23,7 +23,7 @@ const profiles = {
   shell:{name:'Shell',extensions:['sh','bash','zsh','fish','ksh'],line:['#'],block:[],strings:['"',"'"]},
   powershell:{name:'PowerShell',powerShellHereStrings:true,extensions:['ps1','psm1','psd1'],line:['#'],block:[['<#','#>']],strings:['"',"'"]},
   yaml:{name:'YAML',yamlBlockScalars:true,extensions:['yml','yaml'],line:['#'],block:[],strings:['"',"'"]},
-  dockerfile:{name:'Dockerfile',extensions:['dockerfile'],line:['#'],block:[],strings:['"',"'"]},
+  dockerfile:{name:'Dockerfile',dockerHeredoc:true,extensions:['dockerfile'],line:['#'],block:[],strings:['"',"'"]},
   sql:{name:'SQL',extensions:['sql'],line:['--'],block:[['/*','*/']],strings:['"',"'"],dollarQuotes:true},
   plsql:{name:'PL/SQL',extensions:['pls','pkb','pks'],line:['--'],block:[['/*','*/']],strings:['"',"'"]},
   lua:{name:'Lua',extensions:['lua'],line:['--'],block:[['--[[',']]']],strings:['"',"'"],triple:true},

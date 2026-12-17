@@ -275,3 +275,82 @@ test('php still strips comments outside a heredoc on the same file', () => {
 
   assert.equal(stripComments(code, 'php'), '\n$t = <<<EOT\n# keep\nEOT; \n$z = 3;');
 });
+
+
+test('dockerfile preserves quoted heredoc bodies and strips comments after them', () => {
+  const code = [
+    '# syntax=docker/dockerfile:1',
+    'FROM alpine',
+    "RUN <<'EOF'",
+    '# This line is part of the command input',
+    'echo ready # also literal',
+    'EOF',
+    '# remove',
+    'RUN echo done',
+  ].join('\n');
+  const expected = [
+    '',
+    'FROM alpine',
+    "RUN <<'EOF'",
+    '# This line is part of the command input',
+    'echo ready # also literal',
+    'EOF',
+    '',
+    'RUN echo done',
+  ].join('\n');
+  assert.equal(stripComments(code, 'dockerfile'), expected);
+});
+
+test('dockerfile preserves unquoted and tab-stripping heredoc bodies', () => {
+  const code = 'COPY <<EOF /app/message.txt\n# keep\nEOF\nRUN <<-SCRIPT\n\t# keep too\n\tSCRIPT\n# remove\n';
+  const expected = 'COPY <<EOF /app/message.txt\n# keep\nEOF\nRUN <<-SCRIPT\n\t# keep too\n\tSCRIPT\n\n';
+  assert.equal(stripComments(code, 'dockerfile'), expected);
+});
+
+test('dockerfile preserves multiple heredoc bodies in order', () => {
+  const code = 'COPY <<ONE <<TWO /app/\n# first\nONE\n# second\nTWO\n# remove\n';
+  const expected = 'COPY <<ONE <<TWO /app/\n# first\nONE\n# second\nTWO\n\n';
+  assert.equal(stripComments(code, 'dockerfile'), expected);
+});
+
+test('dockerfile preserves an unterminated heredoc', () => {
+  const code = 'RUN <<EOF\n# keep\n';
+  assert.equal(stripComments(code, 'dockerfile'), code);
+});
+
+
+test('dockerfile preserves heredoc bodies when the opener is on a continued line', () => {
+  const code = [
+    'FROM alpine',
+    'RUN echo preparing \\',
+    "    <<'EOF'",
+    '# This line is part of the command input',
+    'echo ready # also literal',
+    'EOF',
+    '# remove',
+    'RUN echo done',
+  ].join('\n');
+  const expected = [
+    'FROM alpine',
+    'RUN echo preparing \\',
+    "    <<'EOF'",
+    '# This line is part of the command input',
+    'echo ready # also literal',
+    'EOF',
+    '',
+    'RUN echo done',
+  ].join('\n');
+  assert.equal(stripComments(code, 'dockerfile'), expected);
+});
+
+test('dockerfile preserves heredocs whose openers span continued lines', () => {
+  const code = 'COPY <<ONE \\\n    <<TWO /app/\n# first\nONE\n# second\nTWO\n# remove\n';
+  const expected = 'COPY <<ONE \\\n    <<TWO /app/\n# first\nONE\n# second\nTWO\n\n';
+  assert.equal(stripComments(code, 'dockerfile'), expected);
+});
+
+test('dockerfile does not treat a continued non-heredoc instruction as a heredoc', () => {
+  const code = 'ENV MESSAGE=hello \\\n    <<EOF\n# remove\nEOF\n';
+  const expected = 'ENV MESSAGE=hello \\\n    <<EOF\n\nEOF\n';
+  assert.equal(stripComments(code, 'dockerfile'), expected);
+});
