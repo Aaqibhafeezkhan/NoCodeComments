@@ -230,6 +230,7 @@ async function run() {
       }
       const paths=await walk(sourceRoot);
       let failureCode=EXIT.success;
+      let processed=0, failed=0;
       for(const file of paths) {
         const relativePath=relative(sourceRoot,file).split(sep).join('/');
         if(options.include.length&&!matchesAny(relativePath,options.include)) continue;
@@ -238,9 +239,17 @@ async function run() {
         if(isIgnoredByRules(file,sourceRoot,rules)) continue;
         const language=options.language||detectLanguageByFilename(file);
         if(language==='generic') continue;
-        try { await processFile(file,join(destinationRoot,relativePath),{...options,language}); }
-        catch(error) { failureCode=Math.max(failureCode,error.code==='NOCC_PROCESSING'?EXIT.processing:EXIT.io); process.stderr.write(`${error.message}\n`); }
+        try {
+          await processFile(file,join(destinationRoot,relativePath),{...options,language});
+          processed+=1;
+        } catch(error) {
+          failed+=1;
+          failureCode=Math.max(failureCode,error.code==='NOCC_PROCESSING'?EXIT.processing:EXIT.io);
+          process.stderr.write(`${error.message}\n`);
+        }
       }
+      const skipped=paths.length-processed-failed;
+      process.stderr.write(`Processed: ${processed}, skipped: ${skipped}, failed: ${failed}\n`);
       return failureCode;
     }
     if(options.input) {
