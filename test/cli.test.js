@@ -71,6 +71,7 @@ test('include, exclude, nested ignore files and negation are applied',async()=>f
   for(const name of ['skip.js','keep.js','other.ts']) await writeFile(join(source,'src',name),'const x=1; // remove\n');
   const result=command(['--dir',source,'--output-dir',dest,'--include','**/*.*','--exclude','**/other.ts'],root);
   assert.equal(result.status,0,result.stderr);
+  assert.match(result.stderr,/Processed: 2, skipped: 5, failed: 0/);
   await assert.rejects(stat(join(dest,'two.generated.js')));
   await assert.rejects(stat(join(dest,'src','skip.js')));
   assert.ok(await stat(join(dest,'src','keep.js')));
@@ -140,4 +141,37 @@ test('CLI preserves executable permission bits on output',async()=>fixture(async
   const result=command(['--output',output,input],root);
   assert.equal(result.status,0,result.stderr);
   assert.equal((await stat(output)).mode&0o111,(await stat(input)).mode&0o111);
+}));
+
+test('directory summary reports zero counts for an empty tree',async()=>fixture(async root=>{
+  await mkdir(join(root,'src'));
+  const result=command(['--dir','src','--output-dir','out'],root);
+  assert.equal(result.status,0);
+  assert.equal(result.stdout,'');
+  assert.equal(result.stderr,'Processed: 0, skipped: 0, failed: 0\n');
+}));
+
+test('directory summary counts successes, skips and write failures separately',async()=>fixture(async root=>{
+  await mkdir(join(root,'src'));
+  await mkdir(join(root,'out','broken.js'),{recursive:true});
+  for(const name of ['ok.js','broken.js','skip.js','notes.txt']) {
+    await writeFile(join(root,'src',name),'// source\n');
+  }
+  const result=command(['--dir','src','--output-dir','out','--exclude','skip.js'],root);
+  assert.equal(result.status,3);
+  assert.equal(result.stdout,'');
+  assert.match(result.stderr,/broken\.js/);
+  assert.match(result.stderr,/Processed: 1, skipped: 2, failed: 1\n$/);
+  assert.ok(await stat(join(root,'out','ok.js')));
+}));
+
+test('directory dry runs count eligible files without writing them',async()=>fixture(async root=>{
+  await mkdir(join(root,'src'));
+  await writeFile(join(root,'src','a.js'),'// source\n');
+  const result=command(['--dir','src','--output-dir','out','--dry-run'],root);
+  assert.equal(result.status,0);
+  assert.equal(result.stdout,'');
+  assert.match(result.stderr,/Would process/);
+  assert.match(result.stderr,/Processed: 1, skipped: 0, failed: 0\n$/);
+  await assert.rejects(stat(join(root,'out')));
 }));
