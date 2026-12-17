@@ -15,7 +15,24 @@ function cancelWorker(){if(worker){worker.terminate();worker=null;}}
 function getWorker(){if(!('Worker' in window))return null;if(!worker){try{worker=new Worker(new URL('./src/comment-worker.js',import.meta.url),{type:'module'});worker.addEventListener('message',event=>{const {id,result,error,language,source}=event.data;if(id!==requestId)return;if(error){const request={id,source,language};cancelWorker();fallbackToMainThread(request);return;}renderResult(result,language,id,source);});worker.addEventListener('error',()=>{const request=pendingRequest;cancelWorker();if(request)fallbackToMainThread(request);});}catch(error){cancelWorker();}}return worker;}
 function process(){cancelWorker();const source=codeInput.value;const selected=languageSelect.value;const language=selected==='auto'?detectLanguageByContent(source):selected;const id=++requestId;pendingRequest={id,source,language};if(source.length>=WORKER_THRESHOLD){const activeWorker=getWorker();if(activeWorker){stats.textContent='Processing large file…';activeWorker.postMessage({id,source,language});return;}}fallbackToMainThread(pendingRequest);}
 
-function readFile(file){const reader=new FileReader();reader.onload=()=>{codeInput.value=String(reader.result||'');currentFileName=file.name;fileName.textContent=file.name;const detected=detectLanguageByFilename(file.name);languageSelect.value=detected==='generic'?'auto':detected;process();};reader.readAsText(file);}
+async function readFile(file) {
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (bytes.includes(0)) {
+      stats.textContent = 'Binary file rejected (NUL byte found). Choose a text file.';
+      return;
+    }
+    codeInput.value = new TextDecoder().decode(bytes);
+  } catch {
+    stats.textContent = 'Unable to read file. Choose another text file.';
+    return;
+  }
+  currentFileName = file.name;
+  fileName.textContent = file.name;
+  const detected = detectLanguageByFilename(file.name);
+  languageSelect.value = detected === 'generic' ? 'auto' : detected;
+  process();
+}
 async function copyText(value,button,label){await navigator.clipboard.writeText(value);const original=button.textContent;button.textContent=label;setTimeout(()=>{button.textContent=original;},1200);}
 function setWrap(){const value=wrapToggle.checked?'pre-wrap':'pre';codeInput.style.whiteSpace=value;output.style.whiteSpace=value;localStorage.setItem('ncc-wrap',String(wrapToggle.checked));}
 function swap(){const input=codeInput.value;codeInput.value=output.value;output.value=input;currentFileName='';fileName.textContent='No file selected';process();}
