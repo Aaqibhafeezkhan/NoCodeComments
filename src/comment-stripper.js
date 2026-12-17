@@ -224,7 +224,7 @@ function consumeRustLifetime(source, start) {
   return source[rustLifetime.lastIndex] === "'" ? start : rustLifetime.lastIndex;
 }
 
-function consumeBlockComment(source,start,opening,closing){let i=start+opening.length;let depth=1;const nested=['/*','{-','/+','#=','#['].includes(opening);while(i<source.length){if(nested&&source.startsWith(opening,i)){depth+=1;i+=opening.length;continue;}if(source.startsWith(closing,i)){depth-=1;i+=closing.length;if(depth===0)return i;continue;}i+=1;}return source.length;}
+function consumeBlockComment(source,start,opening,closing,nested=false){let i=start+opening.length;let depth=1;while(i<source.length){if(nested&&source.startsWith(opening,i)){depth+=1;i+=opening.length;continue;}if(source.startsWith(closing,i)){depth-=1;i+=closing.length;if(depth===0)return i;continue;}i+=1;}return source.length;}
 function appendLineBreaks(source,start,end,output){const removed=source.slice(start,end);const breaks=removed.match(/\r\n|\r|\n/g);if(breaks)output.push(breaks.join(''));}
 function matchesLineMarker(source,index,markers){for(const marker of markers.slice().sort((a,b)=>b.length-a.length))if(source.startsWith(marker,index))return marker;return'';}
 function consumeRegex(source, start, requireClose = false) {
@@ -893,7 +893,7 @@ export function stripComments(code,language='generic'){
     let matched=false;
     for(const [opening,closing] of profile.block.slice().sort((a,b)=>b[0].length-a[0].length)){
       if(!code.startsWith(opening,i))continue;
-      const end=consumeBlockComment(code,i,opening,closing);appendLineBreaks(code,i,end,output);i=end;matched=true;break;
+      const end=consumeBlockComment(code,i,opening,closing,profile.nestedBlock===opening);appendLineBreaks(code,i,end,output);i=end;matched=true;break;
     }
     if(matched)continue;
     const lineMarker=matchesLineMarker(code,i,profile.line);
