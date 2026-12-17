@@ -11,7 +11,7 @@ const profiles = {
   kotlin:{name:'Kotlin',extensions:['kt','kts'],line:['//'],block:[['/*','*/']],strings:['"',"'"],rawTriple:true},
   scala:{name:'Scala',extensions:['scala','sc'],line:['//'],block:[['/*','*/']],strings:['"',"'"],scalaTriple:true},
   dart:{name:'Dart',triple:true,extensions:['dart'],line:['//'],block:[['/*','*/']],strings:['"',"'"]},
-  groovy:{name:'Groovy',extensions:['groovy','gvy'],line:['//'],block:[['/*','*/']],strings:['"',"'"]},
+  groovy:{name:'Groovy',triple:true,extensions:['groovy','gvy'],line:['//'],block:[['/*','*/']],strings:['"',"'"]},
   php:{name:'PHP',extensions:['php','phtml'],line:['//','#'],block:[['/*','*/']],strings:['"',"'"],regex:true,heredoc:true},
   css:{name:'CSS',extensions:['css','scss','less'],line:[],block:[['/*','*/']],strings:['"',"'"]},
   html:{name:'HTML',extensions:['html','htm','xhtml'],line:[],block:[['<!--','-->']],strings:['"',"'"]},
