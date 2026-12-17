@@ -4,16 +4,57 @@ import { renderAdditionalSnippets } from './src/test-snippets.js';
 
 const codeInput=document.querySelector('#codeInput');const output=document.querySelector('#outputCode');const languageSelect=document.querySelector('#languageSelect');const fileInput=document.querySelector('#fileInput');const fileName=document.querySelector('#fileName');const stats=document.querySelector('#stats');const whitespaceToggle=document.querySelector('#trimWhitespace');const wrapToggle=document.querySelector('#wrapText');const copyInputButton=document.querySelector('#copyInputButton');const copyButton=document.querySelector('#copyButton');const downloadButton=document.querySelector('#downloadButton');const swapButton=document.querySelector('#swapButton');const clearButton=document.querySelector('#clearButton');const themeButton=document.querySelector('#themeButton');const sampleButton=document.querySelector('#sampleButton');
 
+const processingStatus = document.querySelector('#processingStatus');
+function announceProcessing(message) {
+  if (processingStatus.textContent !== message) processingStatus.textContent = message;
+}
+
 let currentFileName='';
 function loadLanguages(){languageSelect.innerHTML='<option value="auto">Auto detect</option>'+getProfiles().filter(p=>p.id!=='generic').map(p=>`<option value="${p.id}">${p.name}</option>`).join('');}
 function lineCount(value){return value.length?value.split(/\r\n|\r|\n/).length:0;}
 function byteCount(value){return new Blob([value]).size;}
 let worker=null;let requestId=0;const WORKER_THRESHOLD=1_000_000;let pendingRequest=null;
-function renderResult(result,language,id,source){if(id!==requestId)return;if(whitespaceToggle.checked)result=result.replace(/^[ \t]+$/gm,'').replace(/\n{3,}/g,'\n\n');output.value=result;const removed=Math.max(0,source.length-result.length);const inputLines=lineCount(source);const outputLines=lineCount(result);const reduction=source.length?Math.round((removed/source.length)*100):0;stats.textContent=`${language} · ${removed.toLocaleString()} chars removed (${reduction}%) · ${inputLines} → ${outputLines} lines · ${byteCount(result).toLocaleString()} bytes`;}
-function fallbackToMainThread(request){try{renderResult(stripComments(request.source,request.language),request.language,request.id,request.source);}catch(error){if(request.id===requestId)stats.textContent=`Processing failed: ${error.message}. Your input is still available.`;}}
+function renderResult(result, language, id, source) {
+  if (id !== requestId) return;
+  if (whitespaceToggle.checked) result = result.replace(/^[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n');
+  output.value = result;
+  const removed = Math.max(0, source.length - result.length);
+  const inputLines = lineCount(source);
+  const outputLines = lineCount(result);
+  const reduction = source.length ? Math.round((removed / source.length) * 100) : 0;
+  stats.textContent = `${language} · ${removed.toLocaleString()} chars removed (${reduction}%) · ${inputLines} → ${outputLines} lines · ${byteCount(result).toLocaleString()} bytes`;
+  announceProcessing(pendingRequest.background ? 'Processing complete.' : '');
+}
+function fallbackToMainThread(request) {
+  try {
+    renderResult(stripComments(request.source, request.language), request.language, request.id, request.source);
+  } catch (error) {
+    if (request.id !== requestId) return;
+    stats.textContent = `Processing failed: ${error.message}. Your input is still available.`;
+    announceProcessing(stats.textContent);
+  }
+}
 function cancelWorker(){if(worker){worker.terminate();worker=null;}}
 function getWorker(){if(!('Worker' in window))return null;if(!worker){try{worker=new Worker(new URL('./src/comment-worker.js',import.meta.url),{type:'module'});worker.addEventListener('message',event=>{const {id,result,error,language,source}=event.data;if(id!==requestId)return;if(error){const request={id,source,language};cancelWorker();fallbackToMainThread(request);return;}renderResult(result,language,id,source);});worker.addEventListener('error',()=>{const request=pendingRequest;cancelWorker();if(request)fallbackToMainThread(request);});}catch(error){cancelWorker();}}return worker;}
-function process(){cancelWorker();const source=codeInput.value;const selected=languageSelect.value;const language=selected==='auto'?detectLanguageByContent(source):selected;const id=++requestId;pendingRequest={id,source,language};if(source.length>=WORKER_THRESHOLD){const activeWorker=getWorker();if(activeWorker){stats.textContent='Processing large file…';activeWorker.postMessage({id,source,language});return;}}fallbackToMainThread(pendingRequest);}
+function process() {
+  cancelWorker();
+  const source = codeInput.value;
+  const selected = languageSelect.value;
+  const language = selected === 'auto' ? detectLanguageByContent(source) : selected;
+  const id = ++requestId;
+  pendingRequest = {id, source, language};
+  if (source.length >= WORKER_THRESHOLD) {
+    const activeWorker = getWorker();
+    if (activeWorker) {
+      pendingRequest.background = true;
+      stats.textContent = 'Processing large file…';
+      announceProcessing(stats.textContent);
+      activeWorker.postMessage({id, source, language});
+      return;
+    }
+  }
+  fallbackToMainThread(pendingRequest);
+}
 
 function readFile(file){const reader=new FileReader();reader.onload=()=>{codeInput.value=String(reader.result||'');currentFileName=file.name;fileName.textContent=file.name;const detected=detectLanguageByFilename(file.name);languageSelect.value=detected==='generic'?'auto':detected;process();};reader.readAsText(file);}
 async function copyText(value,button,label){await navigator.clipboard.writeText(value);const original=button.textContent;button.textContent=label;setTimeout(()=>{button.textContent=original;},1200);}
