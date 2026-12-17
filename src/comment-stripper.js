@@ -162,6 +162,18 @@ function consumeCSharpString(source, start) {
   return source.length;
 }
 
+const rustRawOpening = /(?<!\p{XID_Continue})b?r(#*)"/uy;
+
+function consumeRustRawString(source, start) {
+  rustRawOpening.lastIndex = start;
+  const opening = rustRawOpening.exec(source);
+  if (!opening) return start;
+
+  const terminator = '"' + opening[1];
+  const close = source.indexOf(terminator, rustRawOpening.lastIndex);
+  return close === -1 ? source.length : close + terminator.length;
+}
+
 const rustLifetime = /'(?:r#)?[_\p{XID_Start}]\p{XID_Continue}*/uy;
 
 function consumeRustLifetime(source, start) {
@@ -797,6 +809,14 @@ export function stripComments(code,language='generic'){
     if(triple){const end=consumeString(code,i,triple);output.push(code.slice(i,end));i=end;continue;}
     if(profile.dockerHeredoc&&code.startsWith('<<',i)){const end=consumeDockerHeredoc(code,i);if(end>i){output.push(code.slice(i,end));i=end;continue;}}
     if(profile.heredoc&&code.startsWith('<<<',i)){const end=consumeHeredoc(code,i);if(end>i){output.push(code.slice(i,end));i=end;continue;}}
+    if (profile.rustRaw && (code[i] === 'r' || code[i] === 'b')) {
+      const end = consumeRustRawString(code, i);
+      if (end > i) {
+        output.push(code.slice(i, end));
+        i = end;
+        continue;
+      }
+    }
     if (profile.rustLifetimes && code[i] === "'") {
       const end = consumeRustLifetime(code, i);
       if (end > i) {
