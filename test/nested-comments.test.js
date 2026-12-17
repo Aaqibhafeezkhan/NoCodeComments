@@ -46,3 +46,10 @@ for (const language of ['javascript', 'c', 'cpp', 'go', 'css']) {
 test('HTML closes a non-nesting comment at its first closing delimiter', () => {
   assert.equal(stripComments('before <!-- outer <!-- inner --> after -->', 'html'), 'before  after -->');
 });
+
+for (const language of ['javascript', 'typescript', 'c', 'cpp', 'java', 'go', 'css', 'd']) {
+  test(`${language} ends /* comments at the first close`, () => {
+    assert.equal(stripComments('before /* outer /* inner */ keep', language), 'before  keep');
+    assert.equal(stripComments('before /* unfinished\nstill inside', language), 'before \n');
+  });
+}
