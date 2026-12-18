@@ -175,3 +175,30 @@ test('directory dry runs count eligible files without writing them',async()=>fix
   assert.match(result.stderr,/Processed: 1, skipped: 0, failed: 0\n$/);
   await assert.rejects(stat(join(root,'out')));
 }));
+
+test('file and directory inputs keep the BOM and reject invalid UTF-8 before writing', async () => fixture(async root => {
+  const dir = join(root, 'input');
+  const dest = join(root, 'output');
+  await mkdir(dir);
+  const good = join(dir, 'good.js');
+  const bad = join(dir, 'bad.js');
+  const copy = join(root, 'copy.js');
+  const source = '\uFEFFconst text = "café"; // remove\n';
+  const expected = '\uFEFFconst text = "café"; \n';
+  await writeFile(good, source);
+  await writeFile(bad, Buffer.from([0xc3, 0x28]));
+
+  const file = command([good, '--output', copy], root);
+  assert.equal(file.status, 0, file.stderr);
+  assert.equal(await readFile(copy, 'utf8'), expected);
+  const invalid = command([bad, '--output', copy], root);
+  assert.notEqual(invalid.status, 0);
+  assert.match(invalid.stderr, /UTF-8.*bad\.js/);
+  assert.equal(await readFile(copy, 'utf8'), expected);
+
+  const batch = command(['--dir', dir, '--output-dir', dest], root);
+  assert.notEqual(batch.status, 0);
+  assert.match(batch.stderr, /UTF-8.*bad\.js/);
+  assert.equal(await readFile(join(dest, 'good.js'), 'utf8'), expected);
+  await assert.rejects(stat(join(dest, 'bad.js')), { code: 'ENOENT' });
+}));

@@ -51,7 +51,21 @@ test('picker reloads the same file and both upload paths reject binary input', a
   assert.equal(output.value.trim(), 'print("updated")');
   assert.equal(picker.value, '', 'the file selection is cleared while the loaded file remains visible');
 
+  source = '\uFEFFprint("café") # comment';
+  chooseFile(new File([source], 'demo.py'));
+  await setImmediate();
+  assert.equal(input.value, source);
+  assert.ok(output.value.startsWith('\uFEFF'));
+
   const previous = output.value;
+  chooseFile(new File([Uint8Array.of(0xc3, 0x28)], 'broken.js'));
+  await setImmediate();
+  assert.match(querySelector('#stats').textContent, /UTF-8.*broken\.js/);
+  assert.equal(input.value, source);
+  assert.equal(output.value, previous);
+  assert.equal(querySelector('#fileName').textContent, 'demo.py');
+  assert.equal(querySelector('#languageSelect').value, 'python');
+
   const files = [new File(['bad\0data'], 'bad.js')];
   for (const send of [
     () => input.drop({ preventDefault() {}, dataTransfer: { files } }),
