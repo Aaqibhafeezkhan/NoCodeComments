@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
 
-test('picker and drop reject binary content without replacing the editors', async (t) => {
+test('picker reloads the same file and both upload paths reject binary input', async (t) => {
   const elements = new Map();
   function querySelector(id) {
     if (id === '.snippet-grid') return null;
@@ -21,17 +21,41 @@ test('picker and drop reject binary content without replacing the editors', asyn
   await import('../app.js');
   const input = querySelector('#codeInput');
   const output = querySelector('#outputCode');
-  const source = 'print("olá") # comment';
-  querySelector('#fileInput').change({ target: { files: [new File([source], 'demo.py')] } });
+  const picker = querySelector('#fileInput');
+  let selectionValue = '';
+  Object.defineProperty(picker, 'value', {
+    get() { return selectionValue; },
+    set(value) {
+      selectionValue = value;
+      if (value === '') this.files = [];
+    },
+  });
+  function chooseFile(file) {
+    // A browser only emits change if the picker selection differs.
+    const selection = 'fakepath/' + file.name;
+    if (picker.value === selection) return;
+    picker.value = selection;
+    picker.files = [file];
+    picker.change({ target: picker });
+  }
+  let source = 'print("olá") # comment';
+  chooseFile(new File([source], 'demo.py'));
   await setImmediate();
   assert.equal(input.value, source);
   assert.equal(querySelector('#languageSelect').value, 'python');
   assert.equal(output.value.trim(), 'print("olá")');
+  source = 'print("updated") # another comment';
+  chooseFile(new File([source], 'demo.py'));
+  await setImmediate();
+  assert.equal(input.value, source);
+  assert.equal(output.value.trim(), 'print("updated")');
+  assert.equal(picker.value, '', 'the file selection is cleared while the loaded file remains visible');
+
   const previous = output.value;
   const files = [new File(['bad\0data'], 'bad.js')];
   for (const send of [
     () => input.drop({ preventDefault() {}, dataTransfer: { files } }),
-    () => querySelector('#fileInput').change({ target: { files } }),
+    () => chooseFile(files[0]),
   ]) {
     querySelector('#stats').textContent = '';
     send();
