@@ -39,7 +39,18 @@ async function readFile(file) {
   languageSelect.value = detected === 'generic' ? 'auto' : detected;
   process();
 }
-async function copyText(value,button,label){await navigator.clipboard.writeText(value);const original=button.textContent;button.textContent=label;setTimeout(()=>{button.textContent=original;},1200);}
+async function copyText(value, button, label) {
+  try {
+    await navigator.clipboard.writeText(value);
+  } catch {
+    announceProcessing('Could not copy to the clipboard. Select the text and copy it manually.');
+    return;
+  }
+  announceProcessing('');
+  const original = button.textContent;
+  button.textContent = label;
+  setTimeout(() => { button.textContent = original; }, 1200);
+}
 function setWrap(){const value=wrapToggle.checked?'pre-wrap':'pre';codeInput.style.whiteSpace=value;output.style.whiteSpace=value;localStorage.setItem('ncc-wrap',String(wrapToggle.checked));}
 function swap(){cancelWorker();requestId++;pendingRequest=null;const input=codeInput.value;codeInput.value=output.value;output.value=input;currentFileName='';fileName.textContent='No file selected';const selected=languageSelect.value;const language=selected==='auto'?detectLanguageByContent(codeInput.value):selected;updateStats(codeInput.value,output.value,language);announceProcessing('');}
 function clearAll(){codeInput.value='';output.value='';currentFileName='';fileName.textContent='No file selected';process();codeInput.focus();}
