@@ -38,6 +38,7 @@ async function mountApp() {
     '#fileInput': createElement(),
     '#fileName': createElement({ textContent: 'No file selected' }),
     '#stats': createElement(),
+    '#processingStatus': createElement(),
     '#trimWhitespace': createElement({ checked: false }),
     '#wrapText': createElement({ checked: true }),
     '#copyInputButton': createElement({ textContent: 'Copy input' }),
@@ -77,8 +78,12 @@ test('swap preserves exact input and output values for both toolbar click and Ct
   assert.notEqual(processed, source);
   assert.equal(processed, 'const value = 1; \r\nconst next = 2;\r\n');
 
+  // Swap must also clear a stale background-processing announcement.
+  els['#processingStatus'].textContent = 'Processing large file…';
+
   // Toolbar Swap button preserves both values verbatim without re-stripping
   els['#swapButton'].click();
+  assert.equal(els['#processingStatus'].textContent, '');
   assert.equal(els['#codeInput'].value, processed);
   assert.equal(els['#outputCode'].value, source);
 
