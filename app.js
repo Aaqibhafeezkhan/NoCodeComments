@@ -45,7 +45,18 @@ async function readFile(file) {
   languageSelect.value = detected === 'generic' ? 'auto' : detected;
   process();
 }
-async function copyText(value,button,label){await navigator.clipboard.writeText(value);const original=button.textContent;button.textContent=label;setTimeout(()=>{button.textContent=original;},1200);}
+async function copyText(value, button, label) {
+  try {
+    await navigator.clipboard.writeText(value);
+  } catch {
+    announceProcessing('Could not copy to the clipboard. Select the text and copy it manually.');
+    return;
+  }
+  announceProcessing('');
+  const original = button.textContent;
+  button.textContent = label;
+  setTimeout(() => { button.textContent = original; }, 1200);
+}
 function readPreference(key) {
   try {
     return localStorage.getItem(key);
