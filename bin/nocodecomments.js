@@ -192,7 +192,12 @@ async function processFile(input, output, options) {
   const info=await stat(input);
   const raw=await readFile(input);
   if(raw.includes(0)) throw new Error(`Refusing binary file: ${input}`);
-  const source=raw.toString('utf8');
+  let source;
+  try {
+    source = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(raw);
+  } catch {
+    throw new Error(`Invalid UTF-8 in ${input}`);
+  }
   const language=options.language||detectLanguageByFilename(input);
   const result=transformSource(source,language);
   if(options.dryRun) { process.stderr.write(`Would process ${input} (${language}) -> ${output}\n`); return; }
