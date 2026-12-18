@@ -22,15 +22,21 @@ function getWorker(){if(!('Worker' in window))return null;if(!worker){try{worker
 function process(){cancelWorker();const source=codeInput.value;const selected=languageSelect.value;const language=selected==='auto'?detectLanguageByContent(source):selected;const id=++requestId;pendingRequest={id,source,language};if(source.length>=WORKER_THRESHOLD){const activeWorker=getWorker();if(activeWorker){pendingRequest.background=true;stats.textContent='Processing large file…';announceProcessing(stats.textContent);activeWorker.postMessage({id,source,language});return;}}fallbackToMainThread(pendingRequest);}
 
 async function readFile(file) {
+  let bytes;
   try {
-    const bytes = new Uint8Array(await file.arrayBuffer());
+    bytes = new Uint8Array(await file.arrayBuffer());
     if (bytes.includes(0)) {
       stats.textContent = 'Binary file rejected (NUL byte found). Choose a text file.';
       return;
     }
-    codeInput.value = new TextDecoder().decode(bytes);
   } catch {
     stats.textContent = 'Unable to read file. Choose another text file.';
+    return;
+  }
+  try {
+    codeInput.value = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    stats.textContent = `Invalid UTF-8 in ${file.name}. Choose a UTF-8 text file.`;
     return;
   }
   currentFileName = file.name;
