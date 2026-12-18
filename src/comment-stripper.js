@@ -226,6 +226,26 @@ function consumeRustLifetime(source, start) {
 
 function consumeBlockComment(source,start,opening,closing,nested=false){let i=start+opening.length;let depth=1;while(i<source.length){if(nested&&source.startsWith(opening,i)){depth+=1;i+=opening.length;continue;}if(source.startsWith(closing,i)){depth-=1;i+=closing.length;if(depth===0)return i;continue;}i+=1;}return source.length;}
 function appendLineBreaks(source,start,end,output){const removed=source.slice(start,end);const breaks=removed.match(/\r\n|\r|\n/g);if(breaks)output.push(breaks.join(''));}
+
+// A JSX comment sits in an expression container between tags, as in
+// <div>{/* note */}<p>. Removing only the comment would leave an empty {}
+// child behind, so the whole container goes. Requiring tags on both sides
+// keeps plain object literals such as const x = {/* note */}; untouched.
+function consumeJsxCommentContainer(source, start) {
+  if (previousSignificant(source, start) !== '>') return start;
+  let i = start + 1;
+  const skipSpace = () => { while (i < source.length && /\s/.test(source[i])) i += 1; };
+  skipSpace();
+  if (!source.startsWith('/*', i)) return start;
+  while (source.startsWith('/*', i)) {
+    i = consumeBlockComment(source, i, '/*', '*/');
+    skipSpace();
+  }
+  if (source[i] !== '}') return start;
+  let next = i + 1;
+  while (next < source.length && /\s/.test(source[next])) next += 1;
+  return source[next] === '<' ? i + 1 : start;
+}
 function matchesLineMarker(source,index,markers){for(const marker of markers.slice().sort((a,b)=>b.length-a.length))if(source.startsWith(marker,index))return marker;return'';}
 function consumeRegex(source, start, requireClose = false) {
   let i = start + 1;
@@ -884,6 +904,7 @@ export function stripComments(code,language='generic'){
       i = stripTemplateLiteral(code, i, output);
       continue;
     }
+    if((profile===profiles.javascript||profile===profiles.typescript)&&code[i]==='{'){const end=consumeJsxCommentContainer(code,i);if(end>i){appendLineBreaks(code,i,end,output);i=end;continue;}}
     if(profile.strings.includes(code[i])){const end=consumeString(code,i,code[i]);output.push(code.slice(i,end));i=end;continue;}
     if(profile.dollarQuotes&&!mysqlDollars&&code[i]==='$'){
       const end=consumeDollarQuote(code,i);
