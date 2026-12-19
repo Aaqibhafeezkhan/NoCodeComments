@@ -10,6 +10,29 @@ function looksLikeRegexStart(source,index){const previous=previousSignificant(so
 function keywordCommentStart(source,index,keyword){if(source.slice(index,index+keyword.length).toUpperCase()!==keyword)return false;const before=source[index-1],after=source[index+keyword.length];return!isIdentifierChar(before)&&!isIdentifierChar(after);}
 function consumeString(source,start,delimiter){let i=start+delimiter.length;while(i<source.length){if(source.startsWith(delimiter,i))return i+delimiter.length;if(source[i]==='\\')i+=2;else i+=1;}return source.length;}
 
+function consumeTomlString(source, start) {
+  const quote = source[start];
+  const multiline = source.startsWith(quote.repeat(3), start);
+  let i = start + (multiline ? 3 : 1);
+  while (i < source.length) {
+    if (!multiline && (source[i] === '\r' || source[i] === '\n')) return source.length;
+    if (quote === '"' && source[i] === '\\') {
+      if (!multiline && (source[i + 1] === '\r' || source[i + 1] === '\n')) return source.length;
+      i += 2;
+    } else if (source[i] === quote) {
+      if (!multiline) return i + 1;
+      const first = i;
+      while (source[i] === quote) i++;
+      // One or two literal quotes may precede the closing triple.
+      if (i - first > 5) return source.length;
+      if (i - first >= 3) return i;
+    } else {
+      i++;
+    }
+  }
+  return source.length;
+}
+
 const powerShellHereOpening = /@(["'])[^\S\r\n]*(?:\r\n?|\n)/y;
 
 function consumePowerShellHereString(source, start) {
@@ -884,7 +907,12 @@ export function stripComments(code,language='generic'){
       i = stripTemplateLiteral(code, i, output);
       continue;
     }
-    if(profile.strings.includes(code[i])){const end=consumeString(code,i,code[i]);output.push(code.slice(i,end));i=end;continue;}
+    if (profile.strings.includes(code[i])) {
+      const end = profile.tomlStrings ? consumeTomlString(code, i) : consumeString(code, i, code[i]);
+      output.push(code.slice(i, end));
+      i = end;
+      continue;
+    }
     if(profile.dollarQuotes&&!mysqlDollars&&code[i]==='$'){
       const end=consumeDollarQuote(code,i);
       if(end>i){output.push(code.slice(i,end));i=end;continue;}

@@ -14,9 +14,14 @@ NoCodeComments uses conservative lexical scanning. It is not a compiler, AST tra
 | CSS, HTML, XML, JSONC | profile-dependent | CSS/JSONC block comments; HTML/XML markup comments | quoted strings |
 | SQL | `--` | `/* ... */` | single/double quotes and PostgreSQL dollar quotes |
 | PL/SQL | `--` | `/* ... */` | single/double quotes |
+| TOML | `#` | none | basic and literal strings, including both multiline forms |
 | Lua, Haskell, Julia, Nim, MATLAB, Fortran, Lisp, Erlang, Prolog, Pascal, Visual Basic, Batch, Assembly, COBOL | profile-specific | profile-specific | configured quoted strings |
 
 The canonical profile list lives in \`src/languages.js\`. Tests identify a representative fixture for each registered profile. The generic profile is best-effort only.
+
+## TOML strings
+
+Files ending in `.toml` select the TOML profile. The scanner preserves `#` in quoted keys and values. Backslashes escape quotes only in [basic strings](https://toml.io/en/v1.1.0#string). An unclosed string or ambiguous multiline closing delimiter leaves the remaining input untouched.
 
 ## SQL strings
 

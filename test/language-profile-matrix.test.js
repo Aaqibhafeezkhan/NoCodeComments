@@ -3,6 +3,11 @@ import assert from 'node:assert/strict';
 import { profiles } from '../src/languages.js';
 import { stripComments } from '../src/comment-stripper.js';
 
+test('TOML keeps hashes in quoted keys and values', () => {
+  const source = "# section\r\n\"key#1\" = 'value#2\\' # note\r\n";
+  assert.equal(stripComments(source, 'toml'), "\r\n\"key#1\" = 'value#2\\' \r\n");
+});
+
 test('every registered language profile has a representative delimiter regression',()=>{
   for(const [id,profile] of Object.entries(profiles)) {
     const marker=profile.line.find(value=>value!=="'")||profile.keywordLine?.[0];
