@@ -4,6 +4,7 @@ import { mkdtemp, mkdir, readFile, writeFile, stat, chmod, readdir } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { getProfiles } from '../src/languages.js';
 
 const cli=join(process.cwd(),'bin/nocodecomments.js');
 async function fixture(run) {
@@ -17,6 +18,26 @@ function command(args,cwd,input) {
 test('CLI prints help and version without input',()=> {
   assert.match(command(['--help']).stdout,/Usage:/);
   assert.equal(command(['--version']).stdout.trim(),'2.1.0');
+});
+test('CLI lists each registered language once in ID order without reading config or stdin',async()=>fixture(async root=>{
+  await writeFile(join(root,'.nocodecomments.json'),'invalid config');
+  const result=command(['--list-languages'],root);
+  assert.equal(result.status,0,result.stderr);
+  assert.equal(result.stderr,'');
+  assert.equal(command(['--list-languages'],root,'// input\n').stdout,result.stdout);
+  const rows=result.stdout.trimEnd().split('\n');
+  assert.deepEqual(rows.map(row=>row.split('\t')[0]),getProfiles().map(p=>p.id).sort());
+  assert.ok(rows.includes('javascript\tJavaScript\t.js, .jsx, .mjs, .cjs'));
+  assert.ok(rows.includes('vb\tVisual Basic\t.vb, .vbs, .bas'));
+  assert.ok(rows.includes('generic\tGeneric\t-'));
+}));
+test('CLI rejects file and processing arguments with --list-languages',()=>{
+  for(const args of [['--list-languages','missing.js'],['--language','python','--list-languages']]) {
+    const result=command(args);
+    assert.equal(result.status,2);
+    assert.equal(result.stdout,'');
+    assert.match(result.stderr,/--list-languages must be used alone/);
+  }
 });
 test('CLI transforms a file to a separate extension-preserving output',async()=>fixture(async root=>{
   const input=join(root,'sample.js');

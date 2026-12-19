@@ -2,7 +2,7 @@
 import { readFile, writeFile, mkdir, readdir, stat, lstat, chmod, copyFile, rename, unlink, utimes } from 'node:fs/promises';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { stripComments } from '../src/comment-stripper.js';
-import { detectLanguageByFilename } from '../src/languages.js';
+import { detectLanguageByFilename, profiles } from '../src/languages.js';
 
 const VERSION = '2.1.0';
 const EXIT = { success: 0, arguments: 2, io: 3, processing: 4 };
@@ -15,6 +15,7 @@ Usage:
 
 Options:
   -l, --language <name>       Select a language profile
+      --list-languages        List profile IDs, names and extensions (use alone)
   -o, --output <file>         Write a file to this path
       --dir <directory>       Process a directory recursively
       --output-dir <directory> Destination for directory processing
@@ -38,6 +39,11 @@ function parseArgs(argv) {
     const arg=argv[i];
     if (arg==='--help'||arg==='-h') { options.help=true; continue; }
     if (arg==='--version'||arg==='-v') { options.version=true; continue; }
+    if (arg==='--list-languages') {
+      if (argv.length!==1) throw new Error('--list-languages must be used alone');
+      options.listLanguages=true;
+      continue;
+    }
     if (arg==='--dry-run') { options.dryRun=true; continue; }
     if (arg==='--in-place') { options.inPlace=true; continue; }
     if (values.has(arg)) {
@@ -222,6 +228,14 @@ async function run() {
   catch(error) { process.stderr.write(`${error.message}\nTry --help for usage.\n`); return EXIT.arguments; }
   if(parsed.help) { process.stdout.write(HELP); return EXIT.success; }
   if(parsed.version) { process.stdout.write(`${VERSION}\n`); return EXIT.success; }
+  if(parsed.listLanguages) {
+    for(const id of Object.keys(profiles).sort()) {
+      const {name,extensions}=profiles[id];
+      const suffixes=extensions.map(ext=>'.'+ext).join(', ')||'-';
+      process.stdout.write(`${id}\t${name}\t${suffixes}\n`);
+    }
+    return EXIT.success;
+  }
   let options;
   try { options=mergeOptions(parsed,await loadConfig(parsed.config)); }
   catch(error) { process.stderr.write(`Configuration error: ${error.message}\n`); return EXIT.arguments; }
