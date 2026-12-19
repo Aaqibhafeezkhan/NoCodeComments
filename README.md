@@ -53,12 +53,15 @@ Node.js 20 or newer is required for the CLI. It uses the existing lexical scanne
 ```bash
 node bin/nocodecomments.js --help
 node bin/nocodecomments.js --version
+node bin/nocodecomments.js --list-languages
 node bin/nocodecomments.js --language javascript input.js --output output.js
 cat input.js | node bin/nocodecomments.js --language javascript
 node bin/nocodecomments.js --dir ./src --output-dir ./stripped --include '**/*.js' --exclude '**/*.generated.js'
 node bin/nocodecomments.js --dry-run --dir ./src --output-dir ./stripped
 node bin/nocodecomments.js --in-place input.js
 ```
+
+Run `--list-languages` alone to see the IDs accepted by `--language`. Each row shows the ID, display name and file extensions, sorted by ID. A dash means the profile has no registered extensions.
 
 A single file is written to a separate `.stripped` output by default; the original remains untouched. Directory mode preserves relative paths and never writes into the source directory. In-place mode is explicit, creates a sibling `.bak` backup, and refuses to replace a file if that backup already exists. File permissions and timestamps are retained where the platform supports them.
 
