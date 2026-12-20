@@ -257,6 +257,8 @@ async function run() {
         const rules=await readIgnoreRules(sourceRoot,file,options.ignoreFile);
         if(isIgnoredByRules(file,sourceRoot,rules)) continue;
         const language=options.language||detectLanguageByFilename(file);
+        // Detect dotenv for explicit files without adding secrets to bulk output by default.
+        if(!options.language&&language==='dotenv') continue;
         if(language==='generic') continue;
         try {
           await processFile(file,join(destinationRoot,relativePath),{...options,language});

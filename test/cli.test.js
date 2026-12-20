@@ -83,6 +83,21 @@ test('directory processing preserves nested paths and ignores unsupported files'
   await assert.rejects(stat(join(dest,'notes.txt')));
   assert.match(await readFile(join(source,'nested','a.js'),'utf8'),/remove/);
 }));
+test('dotenv detection works for single files without copying secrets in directory scans',async()=>fixture(async root=>{
+  await mkdir(join(root,'src'));
+  const input=join(root,'src','.env.local');
+  await writeFile(input,'DOCS=https://example.test/#intro # remove\n');
+  const args=['--dir','src','--output-dir','out'];
+  assert.equal(command(args,root).status,0);
+  await assert.rejects(stat(join(root,'out','.env.local')),{code:'ENOENT'});
+
+  const expected='DOCS=https://example.test/#intro \n';
+  assert.equal(command([input,'--output','result'],root).status,0);
+  assert.equal(await readFile(join(root,'result'),'utf8'),expected);
+  assert.equal(command([...args,'--language','dotenv','--include','**/.env*'],root).status,0);
+  assert.equal(await readFile(join(root,'out','.env.local'),'utf8'),expected);
+}));
+
 test('include, exclude, nested ignore files and negation are applied',async()=>fixture(async root=>{
   const source=join(root,'source'),dest=join(root,'output');
   await mkdir(join(source,'src'),{recursive:true});
