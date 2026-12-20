@@ -58,6 +58,7 @@ node bin/nocodecomments.js --language javascript input.js --output output.js
 cat input.js | node bin/nocodecomments.js --language javascript
 node bin/nocodecomments.js --dir ./src --output-dir ./stripped --include '**/*.js' --exclude '**/*.generated.js'
 node bin/nocodecomments.js --dry-run --dir ./src --output-dir ./stripped
+node bin/nocodecomments.js --check --dir ./src
 node bin/nocodecomments.js --in-place input.js
 ```
 
@@ -69,7 +70,9 @@ Repeat `--include` and `--exclude` options to filter project scans. Excludes win
 
 An optional versioned `.nocodecomments.json` config supports `language`, `include`, `exclude`, and `ignoreFile`. Explicit command-line values override config defaults. The CLI writes transformed source to stdout only in stdin mode; diagnostics are sent to stderr.
 
-Exit codes: `0` success, `2` invalid arguments or config, `3` file or directory I/O failure, and `4` transformation failure.
+Use `--check` in CI to compare a file, a directory or stdin with the stripped result. It reports each input that would change on stderr and writes no files or transformed source. Directory checks use the same filters and don't require `--output-dir`. Use `--check` separately from `--dry-run` and `--in-place`.
+
+Exit codes: `0` success (clean in check mode), `1` at least one input would change under `--check`, `2` invalid arguments or config, `3` file or directory I/O failure, and `4` transformation failure. Errors take precedence over changes.
 
 ## How it works
 
