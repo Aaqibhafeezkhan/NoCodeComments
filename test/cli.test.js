@@ -64,6 +64,63 @@ test('CLI refuses in-place writes unless an explicit flag creates a backup',asyn
   assert.match(await readFile(input,'utf8'),/value = 1/);
   assert.match(await readFile(input+'.bak','utf8'),/# remove/);
 }));
+test('--check compares file contents without writing output',async()=>fixture(async root=>{
+  const clean='const url = "https://example.com";\n';
+  await writeFile(join(root,'a.js'),clean);
+  assert.equal(command(['--check','a.js'],root).status,0);
+  assert.deepEqual(await readdir(root),['a.js']);
+
+  const dirty=clean+'// remove\n';
+  await writeFile(join(root,'a.js'),dirty);
+  await writeFile(join(root,'out.js'),'keep');
+  const result=command(['--check','a.js','--output','out.js'],root);
+  assert.equal(result.status,1,result.stderr);
+  assert.equal(result.stdout,'');
+  assert.match(result.stderr,/Would change: .*a\.js/);
+  assert.equal(await readFile(join(root,'a.js'),'utf8'),dirty);
+  assert.equal(await readFile(join(root,'out.js'),'utf8'),'keep');
+}));
+
+test('--check reads stdin with the selected language without printing source',()=>{
+  for(const [input,status] of [['x = "#"\n',0],['x = 1 # remove\n',1]]) {
+    const result=command(['--check','--language','python'],tmpdir(),input);
+    assert.equal(result.status,status,result.stderr);
+    assert.equal(result.stdout,'');
+  }
+});
+
+test('--check uses directory filters and gives errors precedence over changes',async()=>fixture(async root=>{
+  const src=join(root,'src');
+  await mkdir(src);
+  await writeFile(join(root,'config.json'),JSON.stringify({version:1,include:['*.js','*.xyz'],ignoreFile:'.skip'}));
+  await writeFile(join(src,'.skip'),'ignored.js\n');
+  for(const name of ['ignored.js','excluded.js','other.ts']) {
+    await writeFile(join(src,name),'// remove\n');
+  }
+  const args=['--check','--dir','src','--config','config.json','--exclude','excluded.js'];
+  await writeFile(join(src,'unsupported.xyz'),'// ignored\n');
+  await writeFile(join(src,'clean.js'),'let n = 1;\n');
+  assert.equal(command(args,root).status,0);
+  await writeFile(join(src,'dirty.js'),'// remove\n');
+  const result=command([...args,'--output-dir','out'],root);
+  assert.equal(result.status,1,result.stderr);
+  assert.equal(result.stdout,'');
+  assert.match(result.stderr,/Would change: .*dirty\.js/);
+  await assert.rejects(stat(join(root,'out')),{code:'ENOENT'});
+  assert.equal(await readFile(join(src,'dirty.js'),'utf8'),'// remove\n');
+  await writeFile(join(src,'bad.js'),Buffer.from([0]));
+  assert.equal(command(args,root).status,3);
+}));
+
+test('--check rejects conflicting modes without creating a backup',async()=>fixture(async root=>{
+  await writeFile(join(root,'a.js'),'// keep\n');
+  for(const flag of ['--in-place','--dry-run']) {
+    assert.equal(command(['--check',flag,'a.js'],root).status,2);
+  }
+  assert.deepEqual(await readdir(root),['a.js']);
+  assert.equal(await readFile(join(root,'a.js'),'utf8'),'// keep\n');
+}));
+
 test('CLI dry run leaves source and destination untouched',async()=>fixture(async root=>{
   const input=join(root,'sample.js');
   await writeFile(input,'const x=1; // remove\n');

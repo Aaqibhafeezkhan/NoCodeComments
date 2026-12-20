@@ -5,12 +5,13 @@ import { stripComments } from '../src/comment-stripper.js';
 import { detectLanguageByFilename, profiles } from '../src/languages.js';
 
 const VERSION = '2.1.0';
-const EXIT = { success: 0, arguments: 2, io: 3, processing: 4 };
+const EXIT = { success: 0, changed: 1, arguments: 2, io: 3, processing: 4 };
 const HELP = `NoCodeComments ${VERSION}
 
 Usage:
   nocodecomments [options] [input-file]
   nocodecomments --dir <source-dir> --output-dir <destination-dir> [options]
+  nocodecomments --check --dir <source-dir> [options]
   nocodecomments < input.js
 
 Options:
@@ -25,6 +26,7 @@ Options:
       --config <file>         Read a versioned JSON config
       --in-place              Replace one input file after creating a .bak backup
       --dry-run               Report planned files without writing output
+      --check                 Exit 1 if stripping would change any input (read-only)
   -h, --help                  Show this help
   -v, --version               Show the version
 
@@ -44,6 +46,7 @@ function parseArgs(argv) {
       options.listLanguages=true;
       continue;
     }
+    if (arg==='--check') { options.check=true; continue; }
     if (arg==='--dry-run') { options.dryRun=true; continue; }
     if (arg==='--in-place') { options.inPlace=true; continue; }
     if (values.has(arg)) {
@@ -55,6 +58,9 @@ function parseArgs(argv) {
     if (arg.startsWith('-')) throw new Error(`Unknown option: ${arg}`);
     if (options.input) throw new Error('Only one input file may be supplied');
     options.input=arg;
+  }
+  if (options.check && (options.dryRun || options.inPlace)) {
+    throw new Error('--check cannot be combined with --dry-run or --in-place');
   }
   return options;
 }
@@ -194,6 +200,12 @@ function transformSource(source, language) {
   }
 }
 
+function checkResult(input, source, result) {
+  if (source===result) return EXIT.success;
+  process.stderr.write(`Would change: ${input}\n`);
+  return EXIT.changed;
+}
+
 async function processFile(input, output, options) {
   const info=await stat(input);
   const raw=await readFile(input);
@@ -206,7 +218,8 @@ async function processFile(input, output, options) {
   }
   const language=options.language||detectLanguageByFilename(input);
   const result=transformSource(source,language);
-  if(options.dryRun) { process.stderr.write(`Would process ${input} (${language}) -> ${output}\n`); return; }
+  if(options.check) return checkResult(input,source,result);
+  if(options.dryRun) { process.stderr.write(`Would process ${input} (${language}) -> ${output}\n`); return EXIT.success; }
   if(options.inPlace) {
     const backup=`${input}.bak`;
     try { await stat(backup); throw new Error(`Backup already exists: ${backup}`); } catch(error) { if(error.code!=='ENOENT') throw error; }
@@ -220,6 +233,7 @@ async function processFile(input, output, options) {
     await chmod(output,info.mode);
     await utimes(output,info.atime,info.mtime);
   }
+  return EXIT.success;
 }
 
 async function run() {
@@ -242,13 +256,13 @@ async function run() {
   try {
     if(options.inPlace&&(options.dir||options.output||!options.input)) throw new Error('--in-place requires exactly one input file and cannot be combined with --dir or --output');
     if(options.dir) {
-      if(!options.outputDir) throw new Error('--output-dir is required with --dir');
-      const sourceRoot=resolve(options.dir), destinationRoot=resolve(options.outputDir);
-      if (destinationRoot === sourceRoot || destinationRoot.startsWith(sourceRoot + sep)) {
+      if(!options.check&&!options.outputDir) throw new Error('--output-dir is required with --dir');
+      const sourceRoot=resolve(options.dir), destinationRoot=options.outputDir?resolve(options.outputDir):null;
+      if (destinationRoot && (destinationRoot === sourceRoot || destinationRoot.startsWith(sourceRoot + sep))) {
         throw new Error('The output directory must be separate from the source directory');
       }
       const paths=await walk(sourceRoot);
-      let failureCode=EXIT.success;
+      let exitCode=EXIT.success;
       let processed=0, failed=0;
       for(const file of paths) {
         const relativePath=relative(sourceRoot,file).split(sep).join('/');
@@ -259,25 +273,26 @@ async function run() {
         const language=options.language||detectLanguageByFilename(file);
         if(language==='generic') continue;
         try {
-          await processFile(file,join(destinationRoot,relativePath),{...options,language});
+          const output=destinationRoot?join(destinationRoot,relativePath):null;
+          const code=await processFile(file,output,{...options,language});
+          exitCode=Math.max(exitCode,code);
           processed+=1;
         } catch(error) {
           failed+=1;
-          failureCode=Math.max(failureCode,error.code==='NOCC_PROCESSING'?EXIT.processing:EXIT.io);
+          exitCode=Math.max(exitCode,error.code==='NOCC_PROCESSING'?EXIT.processing:EXIT.io);
           process.stderr.write(`${error.message}\n`);
         }
       }
       const skipped=paths.length-processed-failed;
       process.stderr.write(`Processed: ${processed}, skipped: ${skipped}, failed: ${failed}\n`);
-      return failureCode;
+      return exitCode;
     }
     if(options.input) {
       const input=resolve(options.input), output=options.output?resolve(options.output):outputName(input);
       if (!options.inPlace && output === input) throw new Error('Output path must differ from the input path; use --in-place to replace the source safely');
       const info=await lstat(input);
       if(!info.isFile()||info.isSymbolicLink()) throw new Error('Input must be a regular file, not a directory or symbolic link');
-      await processFile(input,output,options);
-      return EXIT.success;
+      return await processFile(input,output,options);
     }
     if(options.output||options.outputDir) throw new Error('An output path requires an input file');
     if(options.dryRun) throw new Error('--dry-run requires a file or directory input');
@@ -285,7 +300,9 @@ async function run() {
     for await (const chunk of process.stdin) source+=chunk;
     if(!source) { process.stderr.write('No input received on stdin.\n'); return EXIT.success; }
     const language=options.language||'generic';
-    process.stdout.write(transformSource(source,language));
+    const result=transformSource(source,language);
+    if(options.check) return checkResult('stdin',source,result);
+    process.stdout.write(result);
     return EXIT.success;
   } catch(error) {
     process.stderr.write(`${error.message}\n`);
