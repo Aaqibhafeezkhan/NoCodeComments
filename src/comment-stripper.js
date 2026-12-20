@@ -10,6 +10,19 @@ function looksLikeRegexStart(source,index){const previous=previousSignificant(so
 function keywordCommentStart(source,index,keyword){if(source.slice(index,index+keyword.length).toUpperCase()!==keyword)return false;const before=source[index-1],after=source[index+keyword.length];return!isIdentifierChar(before)&&!isIdentifierChar(after);}
 function consumeString(source,start,delimiter){let i=start+delimiter.length;while(i<source.length){if(source.startsWith(delimiter,i))return i+delimiter.length;if(source[i]==='\\')i+=2;else i+=1;}return source.length;}
 
+function consumeDotenvValue(source, start) {
+  let i = start;
+  while (source[i] === ' ' || source[i] === '\t') i++;
+  if (profiles.dotenv.strings.includes(source[i])) return consumeString(source, i, source[i]);
+
+  // Keep embedded hashes (URL fragments) and apostrophes in bare values.
+  while (i < source.length && source[i] !== '\r' && source[i] !== '\n') {
+    if (source[i] === '#' && /[ \t]/.test(source[i - 1])) break;
+    i++;
+  }
+  return i;
+}
+
 function consumeTomlString(source, start) {
   const quote = source[start];
   const multiline = source.startsWith(quote.repeat(3), start);
@@ -769,6 +782,12 @@ export function stripComments(code,language='generic'){
   let mysqlDollars = false;
   const tripleStrings=profile.triple?['"""',"'''"]:[];let i=0;
   while(i<code.length){
+    if (profile === profiles.dotenv && code[i] === '=') {
+      const end = consumeDotenvValue(code, i + 1);
+      output.push(code.slice(i, end));
+      i = end;
+      continue;
+    }
     if (shellHeredocs) {
       if (code[i] === '\\') {
         const end = i + (code.startsWith('\r\n', i + 1) ? 3 : 2);

@@ -3,6 +3,24 @@ import assert from 'node:assert/strict';
 import { profiles } from '../src/languages.js';
 import { stripComments } from '../src/comment-stripper.js';
 
+test('dotenv strips comments while preserving quoted hashes and URL fragments', () => {
+  const values = [
+    'URL=https://example.test/a?x=1#section',
+    'TITLE=O\'Reilly',
+    'EMPTY=',
+    'SINGLE=\'it\\\'s #literal\'',
+    'DOUBLE = "say \\"hi\\" #literal"',
+  ];
+  const source = '# settings\r\n' + values.map(value => value + ' # note\r\n').join('');
+  const expected = '\r\n' + values.map(value => value + ' \r\n').join('');
+  assert.equal(stripComments(source, 'dotenv'), expected);
+});
+
+test('dotenv keeps multiline and unterminated quoted values intact', () => {
+  const source = 'TEXT="first\n# inside\nlast" # outside\nOPEN=\'line\n# keep';
+  assert.equal(stripComments(source, 'dotenv'), source.replace('# outside', ''));
+});
+
 test('TOML keeps hashes in quoted keys and values', () => {
   const source = "# section\r\n\"key#1\" = 'value#2\\' # note\r\n";
   assert.equal(stripComments(source, 'toml'), "\r\n\"key#1\" = 'value#2\\' \r\n");

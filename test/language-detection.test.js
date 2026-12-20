@@ -1,7 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { detectLanguageByContent } from '../src/languages.js';
+import { detectLanguageByContent, detectLanguageByFilename } from '../src/languages.js';
 import { stripComments } from '../src/comment-stripper.js';
+
+test('dotenv recognizes environment filenames and leaves other dotfiles alone', () => {
+  for (const name of ['.env', 'app/.env.local', '.env.production', 'config\\.ENV.TEST.LOCAL']) {
+    assert.equal(detectLanguageByFilename(name), 'dotenv', name);
+  }
+  assert.equal(detectLanguageByFilename('.envrc'), 'generic');
+  assert.equal(detectLanguageByFilename('.environment'), 'generic');
+  assert.equal(detectLanguageByFilename('setup.env.js'), 'javascript');
+});
 
 test('auto detection handles JavaScript default, namespace, and named imports', () => {
   for (const source of [

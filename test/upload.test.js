@@ -79,4 +79,9 @@ test('picker reloads the same file and both upload paths reject binary input', a
     assert.equal(output.value, previous);
     assert.equal(querySelector('#fileName').textContent, 'demo.py');
   }
+
+  chooseFile(new File(['URL=https://example.test/#intro # remove'], '.env.local'));
+  await setImmediate();
+  assert.equal(querySelector('#languageSelect').value, 'dotenv');
+  assert.equal(output.value.trim(), 'URL=https://example.test/#intro');
 });
