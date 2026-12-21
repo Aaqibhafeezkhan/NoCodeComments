@@ -303,15 +303,34 @@ function followsUrlScheme(source, index) {
 // Returns the end of a bare URL that starts with the `//` at `start`, as in `$cdn: https://a//b`.
 function bareUrlEnd(source, start) {
   let i = start + 2;
-  while (i < source.length && !cssWhitespace.test(source[i]) && !';}),"\''.includes(source[i])) i += source[i] === '\\' ? 2 : 1;
+  while (i < source.length && !cssWhitespace.test(source[i]) && !';}),"\''.includes(source[i]) && !source.startsWith('/*', i)) i += source[i] === '\\' ? 2 : 1;
   return Math.min(i, source.length);
+}
+// Returns the index after the `}` that closes the interpolation whose `{` is at `start`.
+function interpolationEnd(source, start) {
+  let depth = 0;
+  for (let i = start; i < source.length; i += 1) {
+    if (source[i] === '{') depth += 1;
+    else if (source[i] === '}' && --depth === 0) return i + 1;
+  }
+  return source.length;
+}
+// True when the `}` at `index` closes a `#{...}` or `@{...}` interpolation.
+function closesInterpolation(source, index) {
+  let depth = 0;
+  for (let i = index; i >= 0; i -= 1) {
+    if (source[i] === '}') depth += 1;
+    else if (source[i] === '{' && --depth === 0) return source[i - 1] === '#' || source[i - 1] === '@';
+  }
+  return false;
 }
 // Returns the end of a custom property name such as `--café`, `--a\:b` or `--\66 oo` at
 // `start`, counting CSS escapes and non-ASCII characters as name characters.
 function customPropertyNameEnd(source, start) {
   let i = start + 2;
   while (i < source.length) {
-    if (source[i] === '\\' && i + 1 < source.length && !/[\r\n\f]/.test(source[i + 1])) {
+    if (source.startsWith('#{', i) || source.startsWith('@{', i)) i = interpolationEnd(source, i + 1);
+    else if (source[i] === '\\' && i + 1 < source.length && !/[\r\n\f]/.test(source[i + 1])) {
       const hex = /^[\da-f]{1,6}/i.exec(source.slice(i + 1, i + 7));
       if (!hex) { i += 2; continue; }
       i += 1 + hex[0].length;
@@ -330,8 +349,8 @@ function customPropertyNameEnd(source, start) {
 // outside strings, block comments and brackets. A quote that is not closed before an
 // unescaped line break ends the value at that line; an escaped line break continues it.
 function customPropertyValueEnd(source, start, previous) {
-  // A `--` straight after `}` continues a selector such as `.b#{$m}--mod`, not a declaration.
-  if (!source.startsWith('--', start) || source[start - 1] === '}' || !['', '{', '}', ';'].includes(previous)) return -1;
+  // A `--` straight after an interpolation continues a selector such as `.b#{$m}--mod`.
+  if (!source.startsWith('--', start) || (source[start - 1] === '}' && closesInterpolation(source, start - 1)) || !['', '{', '}', ';'].includes(previous)) return -1;
   let i = customPropertyNameEnd(source, start);
   while (cssWhitespace.test(source[i] || '') || source.startsWith('/*', i)) {
     i = source.startsWith('/*', i) ? consumeBlockComment(source, i, '/*', '*/') : i + 1;

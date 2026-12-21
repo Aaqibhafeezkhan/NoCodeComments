@@ -72,6 +72,15 @@ for (const language of ['scss', 'less']) {
     assert.equal(stripComments(source, language), expected);
   });
 
+  test(`${language}: a custom property right after a nested rule is still a declaration`, () => {
+    const source = '.a{.b{}--x:a // b;color:red;} // drop';
+    assert.equal(stripComments(source, language), '.a{.b{}--x:a // b;color:red;} ');
+  });
+
+  test(`${language}: a block comment right after a bare URL is removed`, () => {
+    assert.equal(stripComments('a { $cdn: https://example.test/x/*remove*/; }', language), 'a { $cdn: https://example.test/x; }');
+  });
+
   test(`${language}: keeps a whole bare URL with repeated slashes`, () => {
     const source = 'a { $cdn: https://example.test/a//b; color: red; } // drop';
     assert.equal(stripComments(source, language), 'a { $cdn: https://example.test/a//b; color: red; } ');
@@ -122,6 +131,16 @@ for (const language of ['scss', 'less']) {
 
 test('less: keeps inline JavaScript in backticks', () => {
   assert.equal(stripComments('@v: `1 // 2`; // drop', 'less'), '@v: `1 // 2`; ');
+});
+
+test('scss: keeps a custom property with an interpolated name', () => {
+  const source = 'a { --#{$name}: a // b; --x-#{$i}: c // d; color: red; } // drop';
+  assert.equal(stripComments(source, 'scss'), 'a { --#{$name}: a // b; --x-#{$i}: c // d; color: red; } ');
+});
+
+test('less: keeps a custom property with an interpolated name', () => {
+  const source = 'a { --@{name}: a // b; --x-@{i}: c // d; color: red; } // drop';
+  assert.equal(stripComments(source, 'less'), 'a { --@{name}: a // b; --x-@{i}: c // d; color: red; } ');
 });
 
 test('plain CSS keeps // because CSS has no line comments', () => {
