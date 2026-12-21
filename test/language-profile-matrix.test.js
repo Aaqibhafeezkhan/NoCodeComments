@@ -42,3 +42,10 @@ test('every registered language profile has a representative delimiter regressio
     assert.equal(stripComments(source,id),'before  after',`Unexpected block-comment behavior for ${profile.name}`);
   }
 });
+
+test('SCSS and Less strip // comments while CSS leaves them alone', () => {
+  const source = 'a { background: url(//cdn.example.test/x.png); } // note\nb { color: red; }';
+  assert.equal(stripComments(source, 'scss'), 'a { background: url(//cdn.example.test/x.png); } \nb { color: red; }');
+  assert.equal(stripComments(source, 'less'), 'a { background: url(//cdn.example.test/x.png); } \nb { color: red; }');
+  assert.equal(stripComments(source, 'css'), source);
+});

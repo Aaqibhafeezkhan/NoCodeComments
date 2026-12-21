@@ -8,6 +8,8 @@ const cases=[
 ['sql',`SELECT '-- keep' AS x -- remove\n/* remove */ SELECT 1;`,`SELECT '-- keep' AS x \n SELECT 1;`],
 ['html',`<div title="<!-- keep -->"><!-- remove -->ok</div>`,`<div title="<!-- keep -->">ok</div>`],
 ['css',`.x{content:"/* keep */";/* remove */color:red}`,`.x{content:"/* keep */";color:red}`],
+['scss',`.x{background:url(//cdn.example.test/a.png);content:"// keep"} // remove`,`.x{background:url(//cdn.example.test/a.png);content:"// keep"} `],
+['less',`.x{background:url(https://example.test/a.png)} // remove\n/* remove */@w:1px;`,`.x{background:url(https://example.test/a.png)} \n@w:1px;`],
 ['shell',`echo "# keep" # remove\necho "https://x/#keep"`,`echo "# keep" \necho "https://x/#keep"`],
 ['lua',`local x="--keep" -- remove\n--[[ remove\nline ]]local y=1`,`local x="--keep" \n\nlocal y=1`],
 ['haskell',`x = "-- keep" -- remove\n{- remove -}\ny=1`,`x = "-- keep" \n\ny=1`],

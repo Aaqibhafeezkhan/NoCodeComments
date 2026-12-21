@@ -260,6 +260,359 @@ function consumeRustLifetime(source, start) {
   return source[rustLifetime.lastIndex] === "'" ? start : rustLifetime.lastIndex;
 }
 
+const cssWhitespace = /[ \t\r\n\f]/;
+// Hex escapes can consume one whitespace character, including a CRLF pair.
+function cssEscapeEnd(source, start) {
+  const hex = /^[\da-f]{1,6}/i.exec(source.slice(start + 1, start + 7));
+  if (!hex) return Math.min(start + (source.startsWith('\r\n', start + 1) ? 3 : 2), source.length);
+  const end = start + 1 + hex[0].length;
+  if (source.startsWith('\r\n', end)) return end + 2;
+  return cssWhitespace.test(source[end] || '') ? end + 1 : end;
+}
+function lineEnd(source, index) {
+  while (index < source.length && source[index] !== '\r' && source[index] !== '\n') index += 1;
+  return index;
+}
+// Returns the end of an unquoted CSS url(...) token, or `start` when none begins there.
+// Its contents may hold `//`, as in url(//cdn.example.test/a.png), which is not a line comment.
+// CSS allows whitespace, including line breaks, around the URL inside the parentheses.
+// A quoted URL is left to the string handling. A malformed token keeps the rest of the
+// line on which it stops, so a value that may not be a comment is never removed.
+// Returns the index after `url(` at `start`, where any of the three letters may be a CSS
+// escape such as `u\72l(` or `\75rl(`, or -1 when no `url(` starts there.
+function urlNameEnd(source, start) {
+  // A Less mixin such as .url(...) or #url(...) has ordinary arguments.
+  if (/[\w.#$@-]/.test(source[start - 1] || '')) return -1;
+  let i = start;
+  for (const letter of 'url') {
+    if (source[i] === '\\') {
+      const hex = /^[\da-f]{1,6}/i.exec(source.slice(i + 1, i + 7));
+      const code = hex ? parseInt(hex[0], 16) : (source.charCodeAt(i + 1) || 0);
+      if (String.fromCodePoint(code > 0x10ffff ? 0xfffd : code).toLowerCase() !== letter) return -1;
+      i = cssEscapeEnd(source, i);
+    } else if ((source[i] || '').toLowerCase() === letter) i += 1;
+    else return -1;
+  }
+  return source[i] === '(' ? i + 1 : -1;
+}
+function consumeCssUrl(source, start, profile, onComment) {
+  const open = urlNameEnd(source, start);
+  if (open < 0) return start;
+  let i = open;
+  while (cssWhitespace.test(source[i] || '')) i += 1;
+  if (source[i] === '"' || source[i] === "'") return start;
+  // Sass evaluates a variable argument as an expression, including comments.
+  if (profile.interpolatedStrings && source[i] === '$') return start;
+  // A paired backtick argument is JavaScript in Less. In Sass it is URL text.
+  if (source[i] === '`' && profile.strings.includes('`')) {
+    const close = source.indexOf('`', i + 1);
+    if (close !== -1 && /^\s*\)/.test(source.slice(close + 1))) return start;
+  }
+  // An unescaped opening parenthesis starts a preprocessor expression.
+  // Let the ordinary scanner handle its comments, strings and nested URLs.
+  let literalSlashes = false;
+  while (i < source.length) {
+    if (source.startsWith('#{', i)) i = interpolationEnd(source, i + 1, onComment);
+    else if (source.startsWith('@{', i)) i = interpolationEnd(source, i + 1);
+    else if (source.startsWith('//', i)) { literalSlashes = true; i += 2; }
+    else if (source[i] === '\\') i = cssEscapeEnd(source, i);
+    else if (source[i] === '"' || source[i] === "'") i = consumeInterpolatedString(source, i, source[i]);
+    else if (source[i] === '(') return start;
+    else if (source[i] === ')') return i + 1;
+    else if (cssWhitespace.test(source[i])) {
+      let next = i;
+      while (cssWhitespace.test(source[next] || '')) next += 1;
+      if (source[next] === ')') return next + 1;
+      // Preserve an incomplete literal URL conservatively. With no protected
+      // slashes this may be a Sass expression such as `$base + "/image"`.
+      return literalSlashes ? lineEnd(source, i) : start;
+    } else i += 1;
+  }
+  return source.length;
+}
+// A `//` right after a URL scheme, as in `--logo: https://example.test/a.svg`, is part of
+// a URL value rather than a SCSS or Less line comment. A name that starts a declaration,
+// such as `color:` after `{` or `;`, or a `$`/`@` variable, is not a scheme.
+function followsUrlScheme(source, index, truncated = false, context = null, hasAddress = true) {
+  let k = index - 1;
+  if (source[k] !== ':') return false;
+  let wordStart = k;
+  while (wordStart > 0 && /[a-z\d+.-]/i.test(source[wordStart - 1])) wordStart -= 1;
+  if (wordStart === 0 && truncated) return null;
+  if (wordStart === k || !/[a-z]/i.test(source[wordStart])) return false;
+  k = wordStart - 1;
+  if (k >= 0 && /[\w$@\\-]/.test(source[k])) return false;
+  while (k >= 0 && cssWhitespace.test(source[k])) k -= 1;
+  if (k < 0) return truncated ? null : false;
+  // A comma only introduces another map key inside parentheses. Use the
+  // tracked prelude so braces in @media @{type} don't end the statement.
+  if (context?.mapKeys && context.parens && (source[k] === '(' || source[k] === ',')) {
+    // Parentheses can also hold a list of web URLs. Preserve those even in
+    // a snippet that has not yet been quoted for a Sass compiler.
+    return hasAddress;
+  }
+  if (source[k] === '(' && /^\s*@(media|supports|container)\b/i.test(context?.prelude || '')) return false;
+  return !['{', '}', ';'].includes(source[k]);
+}
+// A map value can itself be a function. Only a comma or closing parenthesis
+// outside its arguments can finish the entry on this line.
+function endsMapEntry(line) {
+  // Commas in a selector list introduce another selector, not a map entry.
+  if (/^[^;{}]*\{/.test(line)) return false;
+  let depth = 0;
+  for (let i = 0; i < line.length; i += 1) {
+    const c = line[i];
+    if (c === '"' || c === "'") i = consumeString(line, i, c) - 1;
+    else if (c === '\\') i = cssEscapeEnd(line, i) - 1;
+    else if (c === '(') depth += 1;
+    else if (depth && c === ')') depth -= 1;
+    else if (!depth && (c === ')' || c === ',')) return true;
+    else if (!depth && /[;:{}]/.test(c)) return false;
+  }
+  return false;
+}
+// Runs followsUrlScheme on the output already written, reading further back only while
+// the answer depends on earlier text, as after a long run of spaces.
+function outputFollowsUrlScheme(output, state, source, start) {
+  trackCssContext(output, state);
+  let hasAddress = start < source.length && !cssWhitespace.test(source[start]);
+  if (hasAddress && state.mapKeys && state.parens) {
+    // In (https://note\n red), the next line supplies the map value. In a
+    // URL list the address is followed by a separator or closing parenthesis.
+    // Inspect the line once, including punctuation in the comment itself.
+    if (state.addressLineEnd === undefined || start > state.addressLineEnd) {
+      state.addressLineEnd = lineEnd(source, start);
+      let i = state.addressLineEnd;
+      let last = i - 1;
+      while (last >= start && cssWhitespace.test(source[last])) last -= 1;
+      while (i < source.length && cssWhitespace.test(source[i])) i += 1;
+      const next = source.slice(i, lineEnd(source, i));
+      state.continuedList = source[last] === ',';
+      const anotherUrl = state.continuedList && /^[a-z][a-z\d+.-]*:\/\//i.test(next);
+      state.closedList = /\)\s*(?:![\w-]+\s*)?;/.test(source.slice(start, state.addressLineEnd));
+      state.addressLine = i === source.length || /[,);]/.test(source[i]) || anotherUrl || (state.closedList && !endsMapEntry(next));
+    }
+    // A bare web URL may have a single-label host. In an ambiguous mixed
+    // list prefer to keep the URL, including its trailing separator.
+    const web = /\b(?:https?|wss?|s?ftp|file|s3):$/i.test(outputTail(output, 12));
+    const item = source.slice(start, state.addressLineEnd);
+    const address = web || /^[^\s,);./]*[./]/.test(item);
+    const anotherItem = /^[^\s,);]+,\s*(?:[a-z][a-z\d+.-]*:\/\/|[^\s,);]+,)/i.test(item);
+    hasAddress = state.addressLine || anotherItem || (address && (state.closedList || state.continuedList));
+  }
+  for (let length = 200; ; length *= 4) {
+    const tail = outputTail(output, length);
+    const result = followsUrlScheme(tail, tail.length, tail.length >= length, state, hasAddress);
+    if (result !== null) return result;
+  }
+}
+// Returns the end of a bare URL that starts with the `//` at `start`, as in `$cdn: https://a//b`,
+// reading `#{...}` and `@{...}` interpolation inside it whole.
+function bareUrlEnd(source, start) {
+  let i = start + 2;
+  let depth = 0;
+  let brackets = 0;
+  while (i < source.length && !cssWhitespace.test(source[i]) && !'}"'.includes(source[i]) && !source.startsWith('/*', i)) {
+    // Matrix parameters can have a value (;v=1) or be a flag before the next path segment.
+    if (source[i] === ';' && !/^;[\w.~-]+[=/?#;]/.test(source.slice(i))) break;
+    if (source[i] === ')' && depth === 0) break;
+    if (source[i] === ']' && brackets === 0) break;
+    if (source[i] === '(') depth += 1;
+    if (source[i] === ')') depth -= 1;
+    if (source[i] === '[') brackets += 1;
+    if (source[i] === ']') brackets -= 1;
+    if (source.startsWith('#{', i) || source.startsWith('@{', i)) i = interpolationEnd(source, i + 1);
+    else i += source[i] === '\\' ? 2 : 1;
+  }
+  return Math.min(i, source.length);
+}
+// Scans nested SCSS and Less interpolation and the strings inside it from `i` until
+// `stack` empties, and returns the index after that. Each entry is an open interpolation
+// ({ depth }), URL ({ parens }) or string ({ quote }). Deep nesting cannot overflow the call stack.
+function scanNested(source, i, stack, onComment) {
+  while (i < source.length) {
+    const top = stack[stack.length - 1];
+    const char = source[i];
+    // Interpolation may itself contain url(//host/...) or another string.
+    // Enter URL mode on this same stack instead of calling back into the URL scanner.
+    const expression = !top.quote && top.parens !== 1;
+    const open = expression && (char === 'u' || char === 'U' || char === '\\')
+      ? urlNameEnd(source, i) : -1;
+    if (open > i && !/^\s*\$/.test(source.slice(open))) { stack.push({ parens: 1 }); i = open; }
+    else if (char === '\\') i = cssEscapeEnd(source, i);
+    else if (top.quote) {
+      if (source.startsWith('#{', i)) { stack.push({ depth: 1 }); i += 2; }
+      else { if (char === top.quote) stack.pop(); i += 1; }
+    } else if (char === '"' || char === "'") { stack.push({ quote: char }); i += 1; }
+    else if (expression && (source.startsWith('/*', i) || source.startsWith('//', i))) {
+      const end = source[i + 1] === '*' ? consumeBlockComment(source, i, '/*', '*/') : lineEnd(source, i);
+      if (onComment) onComment(i, end);
+      i = end;
+    } else if (top.parens) {
+      if (source.startsWith('#{', i)) { stack.push({ depth: 1 }); i += 2; }
+      else {
+        if (char === '(') top.parens += 1;
+        if (char === ')' && --top.parens === 0) stack.pop();
+        i += 1;
+      }
+    }
+    else {
+      if (char === '{') top.depth += 1;
+      else if (char === '}' && --top.depth === 0) stack.pop();
+      i += 1;
+    }
+    if (stack.length === 0) return i;
+  }
+  return source.length;
+}
+// Returns the end of a SCSS string at `start`, reading `#{...}` inside it whole, so
+// `"#{"//"}"` with the same quote nested in the interpolation is one string.
+function consumeInterpolatedString(source, start, delimiter) {
+  return scanNested(source, start + 1, [{ quote: delimiter }]);
+}
+// Returns the index after the `}` that closes the interpolation whose `{` is at `start`.
+function interpolationEnd(source, start, onComment) {
+  return scanNested(source, start, [{ depth: 0 }], onComment);
+}
+// Keep URL text intact and strip only comments inside Sass expressions.
+function readStylesheetToken(source, start, profile) {
+  const parts = [];
+  let from = start;
+  const onComment = profile.interpolatedStrings ? (open, close) => {
+    parts.push(source.slice(from, open));
+    appendLineBreaks(source, open, close, parts);
+    from = close;
+  } : undefined;
+  const end = source[start] === '#' ? interpolationEnd(source, start + 1, onComment)
+    : consumeCssUrl(source, start, profile, onComment);
+  if (end === start) return null;
+  parts.push(source.slice(from, end));
+  return { text: parts.join(''), end };
+}
+// Returns the end of a custom property name such as `--café`, `--a\:b` or `--\66 oo` at
+// `start`, counting CSS escapes and non-ASCII characters as name characters.
+function customPropertyNameEnd(source, start) {
+  let i = start + 2;
+  while (i < source.length) {
+    if (source.startsWith('#{', i) || source.startsWith('@{', i)) i = interpolationEnd(source, i + 1);
+    else if (source[i] === '\\' && i + 1 < source.length && !/[\r\n\f]/.test(source[i + 1])) {
+      i = cssEscapeEnd(source, i);
+    } else if (/[\w-]/.test(source[i]) || source.charCodeAt(i) >= 0x80) i += 1;
+    else break;
+  }
+  return i;
+}
+// Returns where the value of a custom property declaration such as `--x: a // b;` ends,
+// or -1 when no declaration begins at `start`. Sass and Less pass these values through to
+// CSS as written, so a `//` before that point is part of the value, not a line comment.
+// `previous` is the last significant character already written, so comments before the
+// declaration are ignored. The value ends at `;` or at the `}` that closes its rule,
+// outside strings, block comments and brackets. A quote that is not closed before an
+// unescaped line break ends the value at that line; an escaped line break continues it.
+function customPropertyValueEnd(source, start, previous, profile) {
+  if (!source.startsWith('--', start) || !['', '{', '}', ';'].includes(previous)) return -1;
+  let i = customPropertyNameEnd(source, start);
+  while (cssWhitespace.test(source[i] || '') || source.startsWith('/*', i)) {
+    i = source.startsWith('/*', i) ? consumeBlockComment(source, i, '/*', '*/') : i + 1;
+  }
+  if (source[i] !== ':') return -1;
+  i += 1;
+  let depth = 0;
+  while (i < source.length) {
+    const char = source[i];
+    if (char === '"' || char === "'") {
+      let j = i + 1;
+      while (j < source.length && source[j] !== char && source[j] !== '\r' && source[j] !== '\n') {
+        if (profile.interpolatedStrings && source.startsWith('#{', j)) j = interpolationEnd(source, j + 1);
+        else j += source[j] === '\\' ? (source.startsWith('\r\n', j + 1) ? 3 : 2) : 1;
+      }
+      if (source[j] !== char) return lineEnd(source, j);
+      i = j + 1;
+    } else if (char === '`' && profile.strings.includes('`')) {
+      // Less inline JavaScript, which may contain `;` or `}`.
+      const close = source.indexOf('`', i + 1);
+      if (close < 0) return lineEnd(source, i);
+      i = close + 1;
+    } else if (source.startsWith('/*', i)) i = consumeBlockComment(source, i, '/*', '*/');
+    else if (source.startsWith('#{', i) || source.startsWith('@{', i)) i = interpolationEnd(source, i + 1);
+    else if (source.startsWith('//', i) && followsUrlScheme(source, i)) i = bareUrlEnd(source, i);
+    else if (char === 'u' || char === 'U' || char === '\\') {
+      const end = consumeCssUrl(source, i, profile);
+      i = end > i ? end : char === '\\' ? cssEscapeEnd(source, i) : i + 1;
+    }
+    else if (char === '(' || char === '[' || char === '{') { depth += 1; i += 1; }
+    else if ((char === ')' || char === ']' || char === '}') && depth > 0) { depth -= 1; i += 1; }
+    else if (depth === 0 && (char === ';' || char === '}')) return i;
+    else i += 1;
+  }
+  return source.length;
+}
+// Returns up to the last `length` characters already written, with comments removed.
+function outputTail(output, length = 200) {
+  let tail = '';
+  for (let k = output.length - 1; k >= 0 && tail.length < length; k -= 1) tail = output[k] + tail;
+  return tail;
+}
+// Compiler output decides which blocks hold declarations. Dart Sass parses `--x:hover {`
+// inside @media or @supports blocks with no enclosing style rule as a nested rule, while Less parses it as
+// a custom property there; both treat @layer, @scope and @document blocks as declaration
+// blocks. So only SCSS @media and @supports outside any declaration block hold rules.
+const ruleListAtRules = { SCSS: /^@(?:media|supports)\b/i };
+// True when the output already written is inside a block that holds declarations: a style
+// rule, or any block nested in one. At the top level, `--widget:hover {` is a selector.
+// `state` carries the open blocks between calls, so each chunk is read once, and skips the
+// chunks listed in `state.opaque`. `state.quotes` lists the profile's string delimiters, so
+// braces in strings, escapes and Less backtick JavaScript are not counted.
+function trackCssContext(output, state) {
+  if (output.length < state.chunk) Object.assign(state, { chunk: 0, blocks: [], declarationBlocks: 0, parens: 0, prelude: '', quote: '', escape: false, opaque: new Set(), interpolation: 0 });
+  for (; state.chunk < output.length; state.chunk += 1) {
+    // An unquoted url(...) is written as one chunk; braces inside it are part of the URL.
+    if (state.opaque.has(state.chunk)) { state.afterInterpolation = false; continue; }
+    for (const char of output[state.chunk]) {
+      state.afterInterpolation = false;
+      if (!state.escape && !state.quote && !state.interpolation) {
+        if (char === '(') state.parens += 1;
+        else if (char === ')' && state.parens > 0) state.parens -= 1;
+        else if (char === ';') state.parens = 0;
+      }
+      // An escaped selector character cannot introduce interpolation.
+      if (state.escape) { state.escape = false; state.prelude += 'x'; }
+      else if (char === '\\') { state.escape = true; state.prelude += char; }
+      else if (state.quote) {
+        if (char === state.quote || (char === '\n' && state.quote !== '`')) state.quote = '';
+        if (state.interpolation > 0) state.prelude += char;
+      }
+      else if (state.quotes.includes(char)) { state.quote = char; if (state.interpolation > 0) state.prelude += char; }
+      // `#{...}` and `@{...}` interpolation, as in `@media #{$bp}`, is part of the prelude.
+      else if (char === '{' && (state.interpolation > 0 || state.prelude.endsWith('#') || state.prelude.endsWith('@'))) {
+        state.interpolation += 1;
+        state.prelude += char;
+      } else if (char === '}' && state.interpolation > 0) {
+        state.interpolation -= 1;
+        state.afterInterpolation = state.interpolation === 0;
+        state.prelude += char;
+      } else if (char === '{') {
+        const holdsDeclarations = state.declarationBlocks > 0 || !(state.ruleList && state.ruleList.test(state.prelude.trim()));
+        state.blocks.push(holdsDeclarations);
+        if (holdsDeclarations) state.declarationBlocks += 1;
+        state.prelude = '';
+      } else if (char === '}') {
+        if (state.blocks.pop()) state.declarationBlocks -= 1;
+        state.prelude = '';
+      } else if (char === ';') state.prelude = '';
+      else state.prelude += char;
+    }
+  }
+  // A suffix immediately following interpolation continues a selector such as .b#{$m}--mod.
+  return state.declarationBlocks > 0 && !state.afterInterpolation && !state.interpolation;
+}
+function lastSignificant(output) {
+  for (let k = output.length - 1; k >= 0; k -= 1) {
+    const match = /\S(?=\s*$)/.exec(output[k]);
+    if (match) return match[0];
+  }
+  return '';
+}
 function consumeBlockComment(source,start,opening,closing,nested=false){let i=start+opening.length;let depth=1;while(i<source.length){if(nested&&source.startsWith(opening,i)){depth+=1;i+=opening.length;continue;}if(source.startsWith(closing,i)){depth-=1;i+=closing.length;if(depth===0)return i;continue;}i+=1;}return source.length;}
 function appendLineBreaks(source,start,end,output,unicode=false){const removed=source.slice(start,end);const pattern=unicode?/\r\n|\r|\n|\u2028|\u2029/g:/\r\n|\r|\n/g;const breaks=removed.match(pattern);if(breaks)output.push(breaks.join(''));}
 function matchesLineMarker(source,index,markers){for(const marker of markers.slice().sort((a,b)=>b.length-a.length))if(source.startsWith(marker,index))return marker;return'';}
@@ -781,6 +1134,8 @@ export function stripComments(code,language='generic'){
   const shellHeredocs = profile === profiles.shell ? [] : null;
   let arithmeticDepth = 0;
   let mysqlDollars = false;
+  let customValueEnd = -1;
+  const blockState = { chunk: 0, blocks: [], declarationBlocks: 0, interpolation: 0, parens: 0, mapKeys: profile.mapKeys, prelude: "", quote: "", escape: false, opaque: new Set(), quotes: profile.strings || [], ruleList: ruleListAtRules[profile.name] || null };
   const tripleStrings=profile.triple?['"""',"'''"]:[];let i=0;
   while(i<code.length){
     if (profile === profiles.dotenv && code[i] === '=') {
@@ -927,8 +1282,40 @@ export function stripComments(code,language='generic'){
       i = stripTemplateLiteral(code, i, output);
       continue;
     }
+    const interpolation = i < customValueEnd && code.startsWith('#{', i) && profile.interpolatedStrings;
+    if (profile.cssUrls && (interpolation || code[i] === '\\' || code[i] === 'u' || code[i] === 'U')) {
+      const token = readStylesheetToken(code, i, profile);
+      if (token) {
+        blockState.opaque.add(output.length);
+        output.push(token.text);
+        i = token.end;
+        continue;
+      }
+    }
+    // An escaped quote outside a string cannot start a string.
+    if (profile.cssUrls && code[i] === '\\') {
+      output.push(code.slice(i, i + 2));
+      i += 2;
+      continue;
+    }
+    // Match the value-boundary scan. A delimiter inside an interpolation
+    // comment cannot start a separate comment in the surrounding stylesheet.
+    if (i < customValueEnd && (code.startsWith('#{', i) || code.startsWith('@{', i))) {
+      blockState.opaque.add(output.length);
+      const end = interpolationEnd(code, i + 1);
+      output.push(code.slice(i, end));
+      i = end;
+      continue;
+    }
+    // Inside a custom property value, a quote that does not close before the value ends is text.
+    if (i < customValueEnd && (code[i] === '"' || code[i] === "'") && consumeString(code, i, code[i]) > customValueEnd) {
+      output.push(code[i]);
+      i += 1;
+      continue;
+    }
     if (profile.strings.includes(code[i])) {
-      const end = profile.tomlStrings ? consumeTomlString(code, i) : consumeString(code, i, code[i]);
+      const end = profile.tomlStrings ? consumeTomlString(code, i) : profile.interpolatedStrings ? consumeInterpolatedString(code, i, code[i]) : consumeString(code, i, code[i]);
+      if (profile.cssUrls) blockState.opaque.add(output.length);
       output.push(code.slice(i, end));
       i = end;
       continue;
@@ -938,6 +1325,22 @@ export function stripComments(code,language='generic'){
       if(end>i){output.push(code.slice(i,end));i=end;continue;}
     }
     if(profile.regex&&code[i]==='/'&&code[i+1]!=='/'&&code[i+1]!=='*'&&looksLikeRegexStart(code,i)){const end=consumeRegex(code,i);output.push(code.slice(i,end));i=end;continue;}
+    if (profile.cssUrls && code.startsWith('--', i) && i >= customValueEnd && trackCssContext(output, blockState)) {
+      const end = customPropertyValueEnd(code, i, lastSignificant(output), profile);
+      if (end > i) customValueEnd = end;
+    }
+    if (profile.cssUrls && code.startsWith('//', i) && code[i - 1] === ':' && outputFollowsUrlScheme(output, blockState, code, i + 2)) {
+      const end = bareUrlEnd(code, i);
+      blockState.opaque.add(output.length);
+      output.push(code.slice(i, end));
+      i = end;
+      continue;
+    }
+    if (profile.cssUrls && i < customValueEnd && code.startsWith('//', i)) {
+      output.push('//');
+      i += 2;
+      continue;
+    }
     let matched=false;
     for(const [opening,closing] of profile.block.slice().sort((a,b)=>b[0].length-a[0].length)){
       if(!code.startsWith(opening,i))continue;
