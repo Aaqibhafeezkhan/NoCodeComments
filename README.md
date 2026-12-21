@@ -86,7 +86,9 @@ See [Phase 0 parser baseline](docs/phase-0-parser-cli-baseline.md) for the suppo
 
 ## Contributing
 
-Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md), follow the issue templates and include focused regression tests for parser changes. The [project roadmap](https://github.com/Aaqibhafeezkhan/NoCodeComments/issues/17) tracks the ongoing parser, CLI, safety and release phases.
+Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md), follow the issue templates, and include focused regression tests for parser changes. Start with an open, unassigned task: [good first issues](https://github.com/Aaqibhafeezkhan/NoCodeComments/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee+label%3A%22good+first+issue%22) · [up for grabs](https://github.com/Aaqibhafeezkhan/NoCodeComments/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee+label%3Aup-for-grabs) · [help wanted](https://github.com/Aaqibhafeezkhan/NoCodeComments/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee+label%3A%22help+wanted%22).
+
+Before starting, comment on the issue with your intended approach so maintainers and other contributors can avoid duplicate work. The [project roadmap](https://github.com/Aaqibhafeezkhan/NoCodeComments/issues/17) tracks the ongoing parser, CLI, safety, and release phases.
 
 ## Security
 

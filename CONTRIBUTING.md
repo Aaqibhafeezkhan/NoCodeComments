@@ -2,11 +2,23 @@
 
 Thanks for considering a contribution.
 
+## Find and claim work
+
+Start with currently open, unassigned tasks:
+
+- [Good first issues](https://github.com/Aaqibhafeezkhan/NoCodeComments/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee+label%3A%22good+first+issue%22) are small, clearly scoped starting points.
+- [Up-for-grabs issues](https://github.com/Aaqibhafeezkhan/NoCodeComments/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee+label%3Aup-for-grabs) are open for contributors; read each issue for expected complexity.
+- [Help-wanted issues](https://github.com/Aaqibhafeezkhan/NoCodeComments/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee+label%3A%22help+wanted%22) are areas where maintainers are explicitly inviting help.
+
+Before you begin, comment on the issue with a short note about the approach you plan to take. Check that it is not assigned and that no active pull request already covers it. For parser or CLI behavior changes, wait for maintainer feedback on scope before investing heavily. If the issue is no longer available, choose another rather than duplicating work.
+
+Keep one issue per pull request. Link the issue in the pull request description (for example, `Closes #123`) so the work and discussion stay connected.
+
 ## Before you start
 
-- Check the [open issues](https://github.com/Aaqibhafeezkhan/NoCodeComments/issues) and the [project roadmap](https://github.com/Aaqibhafeezkhan/NoCodeComments/issues/17).
+- Check the [project roadmap](https://github.com/Aaqibhafeezkhan/NoCodeComments/issues/17) for larger parser, CLI, safety, and release work.
 - For substantial changes, open or comment on an issue first so the scope is agreed before implementation.
-- Keep pull requests focused. One issue per pull request is preferred.
+- Keep pull requests focused and avoid unrelated formatting or dependency changes.
 
 ## Local setup
 
