@@ -32,6 +32,11 @@ test('scss: slashes inside interpolation do not imply an incomplete literal URL'
   assert.equal(stripComments(text + '// remove', 'scss'), text);
 });
 
+test('scss: strip expression comments inside URLs but keep literal slashes', () => {
+  const rule = 'a { background: url(#{1 /* remove */ + 2}//icon.svg); } ';
+  assert.equal(stripComments(rule + '// drop', 'scss'), rule.replace('/* remove */', ''));
+});
+
 test('scss: a spaced URL expression leaves following comments and strings to the scanner', () => {
   const rule = 'a { background: url($base + "/x"); ';
   const continued = 'content: "one\\\n//two"; } ';
@@ -43,6 +48,12 @@ test('less: mixins named url can take arguments after a comment', () => {
   for (const name of ['.url', '#url']) {
     const input = name + '(// remove\n red); background: url(//cdn.test/img);';
     assert.equal(stripComments(input, 'less'), input.replace('// remove', ''));
+  }
+});
+
+test('a literal backtick in an unquoted URL cannot hide the rest of the rule', () => {
+  for (const text of ['a { background: url(`a//b); color:red; } ', 'a{background:url(`a//b);content:"`//keep";} ']) {
+    for (const lang of ['scss', 'less']) assert.equal(stripComments(text + '// drop', lang), text);
   }
 });
 
@@ -358,8 +369,17 @@ test('scss: map keys before // are not URL schemes', () => {
   assert.equal(stripComments('$map: (https:// remove\n red);', 'scss'), '$map: (https:\n red);');
   assert.equal(stripComments('$map: (https://note\n red);', 'scss'), '$map: (https:\n red);');
   assert.equal(stripComments('$map: (https://note, more\n red);', 'scss'), '$map: (https:\n red);');
+  for (const end of [',', ';', ')', ');']) {
+    assert.equal(stripComments('$map: (primary://note' + end + '\n red);', 'scss'), '$map: (primary:\n red);');
+  }
   const urls = '$urls: (https://a,\n https://b\n);';
   assert.equal(stripComments(urls, 'scss'), urls);
+  for (const address of ['cdn.test/a', 'localhost']) {
+    const mixed = '$items: (https://' + address + ',\n 42);';
+    assert.equal(stripComments(mixed, 'scss'), mixed);
+  }
+  const color = '$map: (primary://note);\n rgb(1,2,3));';
+  assert.equal(stripComments(color, 'scss'), color.replace('//note);', ''));
   const source = '$theme: (primary:// remove\n red, secondary://remove\n blue);';
   assert.equal(stripComments(source, 'scss'), '$theme: (primary:\n red, secondary:\n blue);');
 });
