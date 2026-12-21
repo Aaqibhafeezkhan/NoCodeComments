@@ -333,7 +333,9 @@ function customPropertyValueEnd(source, start, previous) {
   // A `--` straight after `}` continues a selector such as `.b#{$m}--mod`, not a declaration.
   if (!source.startsWith('--', start) || source[start - 1] === '}' || !['', '{', '}', ';'].includes(previous)) return -1;
   let i = customPropertyNameEnd(source, start);
-  while (cssWhitespace.test(source[i] || '')) i += 1;
+  while (cssWhitespace.test(source[i] || '') || source.startsWith('/*', i)) {
+    i = source.startsWith('/*', i) ? consumeBlockComment(source, i, '/*', '*/') : i + 1;
+  }
   if (source[i] !== ':') return -1;
   i += 1;
   let depth = 0;
@@ -355,6 +357,12 @@ function customPropertyValueEnd(source, start, previous) {
     else i += 1;
   }
   return source.length;
+}
+// Returns up to the last `length` characters already written, with comments removed.
+function outputTail(output, length = 200) {
+  let tail = '';
+  for (let k = output.length - 1; k >= 0 && tail.length < length; k -= 1) tail = output[k] + tail;
+  return tail;
 }
 function lastSignificant(output) {
   for (let k = output.length - 1; k >= 0; k -= 1) {
@@ -1050,7 +1058,7 @@ export function stripComments(code,language='generic'){
     if(profile.cssUrls&&(code[i]==='u'||code[i]==='U')){const end=consumeCssUrl(code,i);if(end>i){output.push(code.slice(i,end));i=end;continue;}}
     if(profile.cssUrls&&code[i]==='-'&&i>=customValueEnd){const end=customPropertyValueEnd(code,i,lastSignificant(output));if(end>i)customValueEnd=end;}
     if(profile.cssUrls&&i<customValueEnd&&code.startsWith('//',i)){output.push('//');i+=2;continue;}
-    if(profile.cssUrls&&code.startsWith('//',i)&&followsUrlScheme(code,i)){const end=bareUrlEnd(code,i);output.push(code.slice(i,end));i=end;continue;}
+    if(profile.cssUrls&&code.startsWith('//',i)&&code[i-1]===':'&&followsUrlScheme(outputTail(output),outputTail(output).length)){const end=bareUrlEnd(code,i);output.push(code.slice(i,end));i=end;continue;}
     let matched=false;
     for(const [opening,closing] of profile.block.slice().sort((a,b)=>b[0].length-a[0].length)){
       if(!code.startsWith(opening,i))continue;

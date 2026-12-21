@@ -66,6 +66,12 @@ for (const language of ['scss', 'less']) {
     assert.equal(stripComments(source, language), expected);
   });
 
+  test(`${language}: comments next to a declaration name do not change how it is read`, () => {
+    const source = 'a { --x /* note */: a // b; color: red; }\nb { /* note */ color:// remove\nred; $u: /* c */ https://example.test/x; } // drop';
+    const expected = 'a { --x : a // b; color: red; }\nb {  color:\nred; $u:  https://example.test/x; } ';
+    assert.equal(stripComments(source, language), expected);
+  });
+
   test(`${language}: keeps a whole bare URL with repeated slashes`, () => {
     const source = 'a { $cdn: https://example.test/a//b; color: red; } // drop';
     assert.equal(stripComments(source, language), 'a { $cdn: https://example.test/a//b; color: red; } ');
