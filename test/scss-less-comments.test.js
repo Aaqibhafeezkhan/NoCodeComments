@@ -66,6 +66,21 @@ for (const language of ['scss', 'less']) {
     assert.equal(stripComments(source, language), expected);
   });
 
+  test(`${language}: keeps a whole bare URL with repeated slashes`, () => {
+    const source = 'a { $cdn: https://example.test/a//b; color: red; } // drop';
+    assert.equal(stripComments(source, language), 'a { $cdn: https://example.test/a//b; color: red; } ');
+  });
+
+  test(`${language}: keeps a custom property whose name has a hex escape`, () => {
+    const source = 'a { --\\66 oo: a // b; color: red; } // drop';
+    assert.equal(stripComments(source, language), 'a { --\\66 oo: a // b; color: red; } ');
+  });
+
+  test(`${language}: an unquoted url() with a bracket ends a custom property normally`, () => {
+    const source = 'a { --image: url(https://example.test/a[b); } // drop\nb {} // drop';
+    assert.equal(stripComments(source, language), 'a { --image: url(https://example.test/a[b); } \nb {} ');
+  });
+
   test(`${language}: a quoted custom property value can continue on the next line`, () => {
     const source = 'a { --x: "one \\\n// two"; color: red; } // drop';
     assert.equal(stripComments(source, language), 'a { --x: "one \\\n// two"; color: red; } ');

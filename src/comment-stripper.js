@@ -300,13 +300,24 @@ function followsUrlScheme(source, index) {
   while (k >= 0 && cssWhitespace.test(source[k])) k -= 1;
   return k >= 0 && !['{', '}', ';'].includes(source[k]);
 }
-// Returns the end of a custom property name such as `--café` or `--a\:b` at `start`,
-// counting CSS escapes and non-ASCII characters as name characters.
+// Returns the end of a bare URL that starts with the `//` at `start`, as in `$cdn: https://a//b`.
+function bareUrlEnd(source, start) {
+  let i = start + 2;
+  while (i < source.length && !cssWhitespace.test(source[i]) && !';}),"\''.includes(source[i])) i += source[i] === '\\' ? 2 : 1;
+  return Math.min(i, source.length);
+}
+// Returns the end of a custom property name such as `--café`, `--a\:b` or `--\66 oo` at
+// `start`, counting CSS escapes and non-ASCII characters as name characters.
 function customPropertyNameEnd(source, start) {
   let i = start + 2;
   while (i < source.length) {
-    if (source[i] === '\\' && i + 1 < source.length && !/[\r\n\f]/.test(source[i + 1])) i += 2;
-    else if (/[\w-]/.test(source[i]) || source.charCodeAt(i) >= 0x80) i += 1;
+    if (source[i] === '\\' && i + 1 < source.length && !/[\r\n\f]/.test(source[i + 1])) {
+      const hex = /^[\da-f]{1,6}/i.exec(source.slice(i + 1, i + 7));
+      if (!hex) { i += 2; continue; }
+      i += 1 + hex[0].length;
+      if (source.startsWith('\r\n', i)) i += 2;
+      else if (cssWhitespace.test(source[i] || '')) i += 1;
+    } else if (/[\w-]/.test(source[i]) || source.charCodeAt(i) >= 0x80) i += 1;
     else break;
   }
   return i;
@@ -336,6 +347,7 @@ function customPropertyValueEnd(source, start, previous) {
       if (source[j] !== char) return lineEnd(source, j);
       i = j + 1;
     } else if (source.startsWith('/*', i)) i = consumeBlockComment(source, i, '/*', '*/');
+    else if ((char === 'u' || char === 'U') && consumeCssUrl(source, i) > i) i = consumeCssUrl(source, i);
     else if (char === '\\') i += 2;
     else if (char === '(' || char === '[' || char === '{') { depth += 1; i += 1; }
     else if ((char === ')' || char === ']' || char === '}') && depth > 0) { depth -= 1; i += 1; }
@@ -1038,7 +1050,7 @@ export function stripComments(code,language='generic'){
     if(profile.cssUrls&&(code[i]==='u'||code[i]==='U')){const end=consumeCssUrl(code,i);if(end>i){output.push(code.slice(i,end));i=end;continue;}}
     if(profile.cssUrls&&code[i]==='-'&&i>=customValueEnd){const end=customPropertyValueEnd(code,i,lastSignificant(output));if(end>i)customValueEnd=end;}
     if(profile.cssUrls&&i<customValueEnd&&code.startsWith('//',i)){output.push('//');i+=2;continue;}
-    if(profile.cssUrls&&code.startsWith('//',i)&&followsUrlScheme(code,i)){output.push('//');i+=2;continue;}
+    if(profile.cssUrls&&code.startsWith('//',i)&&followsUrlScheme(code,i)){const end=bareUrlEnd(code,i);output.push(code.slice(i,end));i=end;continue;}
     let matched=false;
     for(const [opening,closing] of profile.block.slice().sort((a,b)=>b[0].length-a[0].length)){
       if(!code.startsWith(opening,i))continue;
