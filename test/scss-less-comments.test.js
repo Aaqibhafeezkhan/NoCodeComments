@@ -10,9 +10,21 @@ test('scss: protocol-relative URLs inside interpolation cannot hide later commen
 
 test('scss: interpolation comments cannot terminate a custom property', () => {
   const text = 'a { --x: #{1 // } ;\n + 2} // keep; color:red; } ';
-  assert.equal(stripComments(text + '// remove', 'scss'), text);
+  assert.equal(stripComments(text + '// remove', 'scss'), text.replace('// } ;', ''));
   const marker = 'a { --x: #{1 // /*\n + 2}; color: red; } b { color: blue; } ';
-  assert.equal(stripComments(marker + '// remove', 'scss'), marker);
+  assert.equal(stripComments(marker + '// remove', 'scss'), marker.replace('// /*', ''));
+});
+
+test('scss: strip expression comments inside custom properties but keep quoted text', () => {
+  const input = 'a { --x: #{1 /* } ;\r\n */ + 2} #{"/*keep*/"} #{url(//cdn/x)} // keep; }';
+  assert.equal(stripComments(input, 'scss'), input.replace('/* } ;\r\n */', '\r\n'));
+  const nested = 'a { --x: #{url(asset($x, /* remove */ "//keep", url(//cdn/x)))}; }';
+  assert.equal(stripComments(nested, 'scss'), nested.replace('/* remove */', ''));
+});
+
+test('scss: Dart Sass requires two literal hyphens to begin a custom property', () => {
+  const rule = 'a { \\2d \\2d foo: a // drop\n; color:red; }';
+  assert.equal(stripComments(rule, 'scss'), rule.replace('// drop', ''));
 });
 
 test('scss: slashes inside interpolation do not imply an incomplete literal URL', () => {
@@ -344,12 +356,16 @@ test('scss: a string may nest the same quote inside interpolation', () => {
 
 test('scss: map keys before // are not URL schemes', () => {
   assert.equal(stripComments('$map: (https:// remove\n red);', 'scss'), '$map: (https:\n red);');
+  assert.equal(stripComments('$map: (https://note\n red);', 'scss'), '$map: (https:\n red);');
+  assert.equal(stripComments('$map: (https://note, more\n red);', 'scss'), '$map: (https:\n red);');
+  const urls = '$urls: (https://a,\n https://b\n);';
+  assert.equal(stripComments(urls, 'scss'), urls);
   const source = '$theme: (primary:// remove\n red, secondary://remove\n blue);';
   assert.equal(stripComments(source, 'scss'), '$theme: (primary:\n red, secondary:\n blue);');
 });
 
 test('scss: a list separator outside a map can introduce another bare URL', () => {
-  for (const list of ['$urls: https://a, https://b; ', '$urls: (https://a, https://b); ']) {
+  for (const list of ['$urls: https://a, https://b; ', '$urls: (https://a, https://b); ', '$urls: (s3://bucket/a, https://example.test/b); ']) {
     assert.equal(stripComments(list + '// drop', 'scss'), list);
   }
 });
