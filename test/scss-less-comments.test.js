@@ -3,6 +3,28 @@ import assert from 'node:assert/strict';
 import { stripComments } from '../src/comment-stripper.js';
 import { detectLanguageByFilename } from '../src/languages.js';
 
+test('scss: protocol-relative URLs inside interpolation cannot hide later comments', () => {
+  const source = 'a { content: "#{url(//cdn.test/x)}"; } ';
+  assert.equal(stripComments(source + '// drop', 'scss'), source);
+});
+
+test('scss: interpolation comments cannot terminate a custom property', () => {
+  const text = 'a { --x: #{1 // } ;\n + 2} // keep; color:red; } ';
+  assert.equal(stripComments(text + '// remove', 'scss'), text);
+});
+
+test('scss: slashes inside interpolation do not imply an incomplete literal URL', () => {
+  const text = 'a { background: url(#{"//cdn"} + "/x"); } ';
+  assert.equal(stripComments(text + '// remove', 'scss'), text);
+});
+
+test('scss: a spaced URL expression leaves following comments and strings to the scanner', () => {
+  const rule = 'a { background: url($base + "/x"); ';
+  const continued = 'content: "one\\\n//two"; } ';
+  assert.equal(stripComments(rule + '/* comment\n */color:red; }', 'scss'), rule + '\ncolor:red; }');
+  assert.equal(stripComments(rule + continued + '// drop', 'scss'), rule + continued);
+});
+
 test('less: mixins named url can take arguments after a comment', () => {
   for (const name of ['.url', '#url']) {
     const input = name + '(// remove\n red); background: url(//cdn.test/img);';
@@ -11,6 +33,21 @@ test('less: mixins named url can take arguments after a comment', () => {
 });
 
 for (const language of ['scss', 'less']) {
+  test(`${language}: a space terminating a hex escape belongs to the URL`, () => {
+    const rule = 'a { background: url(\\61 b.png); color:red; } ';
+    assert.equal(stripComments(rule + '// drop', language), rule);
+  });
+
+  test(`${language}: an apostrophe in a URL does not extend the custom property`, () => {
+    const rule = "a { --cdn: https://example.test/o'brien; } ";
+    assert.equal(stripComments(rule + '// drop', language), rule);
+  });
+
+  test(`${language}: a URL in brackets stops before the enclosing bracket`, () => {
+    const text = 'a { --x: [https://example.test]; --y: [https://[::1]/img]; color:red; ';
+    assert.equal(stripComments(text + '// remove\n} // drop', language), text + '\n} ');
+  });
+
   test(`${language}: apostrophes in a bare URL do not open a string`, () => {
     const declaration = (language === 'scss' ? '$cdn' : '@cdn') + ": https://example.test/o'brien/a//b; ";
     const rule = '.a { --x: a // b; color:red; }';
@@ -61,10 +98,22 @@ for (const language of ['scss', 'less']) {
     assert.equal(stripComments(source, language), expected);
   });
 
-  test(`${language}: still strips a comment after a selector or a variable colon`, () => {
-    const source = 'a:hover//c\n$x://c\n.a { b: url(x y); } // keep: malformed url keeps its line';
-    const expected = 'a:hover\n$x:\n.a { b: url(x y); } // keep: malformed url keeps its line';
+  test(`${language}: strips comments after selectors, variable colons and spaced URL arguments`, () => {
+    // Both Dart Sass and Less accept url(x y) and omit its trailing comment.
+    const source = 'a:hover//c\n$x://c\n.a { b: url(x y); } // drop';
+    const expected = 'a:hover\n$x:\n.a { b: url(x y); } ';
     assert.equal(stripComments(source, language), expected);
+  });
+
+  test(`${language}: keeps path parameters in a bare URL`, () => {
+    for (const parameter of ['v=1', 'flag']) {
+      const text = (language === 'scss' ? '$cdn' : '@cdn') + ': https://example.test/a;' + parameter + '//b; color:red; ';
+      assert.equal(stripComments(text + '// drop', language), text);
+    }
+  });
+
+  test(`${language}: braces inside comments cannot start interpolation`, () => {
+    assert.equal(stripComments('.a{.b{/* #{ */}--x:a // b;color:red;}', language), '.a{.b{}--x:a // b;color:red;}');
   });
 
   test(`${language}: keeps custom property values as written`, () => {
