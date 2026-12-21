@@ -1214,6 +1214,15 @@ export function stripComments(code,language='generic'){
       i += 2;
       continue;
     }
+    // Match the value-boundary scan. A delimiter inside an interpolation
+    // comment cannot start a separate comment in the surrounding stylesheet.
+    if (i < customValueEnd && (code.startsWith('#{', i) || code.startsWith('@{', i))) {
+      const end = interpolationEnd(code, i + 1);
+      blockState.opaque.add(output.length);
+      output.push(code.slice(i, end));
+      i = end;
+      continue;
+    }
     // Inside a custom property value, a quote that does not close before the value ends is text.
     if (i < customValueEnd && (code[i] === '"' || code[i] === "'") && consumeString(code, i, code[i]) > customValueEnd) {
       output.push(code[i]);

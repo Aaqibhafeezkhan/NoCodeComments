@@ -11,6 +11,8 @@ test('scss: protocol-relative URLs inside interpolation cannot hide later commen
 test('scss: interpolation comments cannot terminate a custom property', () => {
   const text = 'a { --x: #{1 // } ;\n + 2} // keep; color:red; } ';
   assert.equal(stripComments(text + '// remove', 'scss'), text);
+  const marker = 'a { --x: #{1 // /*\n + 2}; color: red; } b { color: blue; } ';
+  assert.equal(stripComments(marker + '// remove', 'scss'), marker);
 });
 
 test('scss: slashes inside interpolation do not imply an incomplete literal URL', () => {
