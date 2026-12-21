@@ -27,6 +27,7 @@ Options:
       --in-place              Replace one input file after creating a .bak backup
       --dry-run               Report planned files without writing output
       --check                 Exit 1 if stripping would change any input (read-only)
+      --fail-on-empty         With --check --dir, exit 1 if no supported files are checked
   -h, --help                  Show this help
   -v, --version               Show the version
 
@@ -47,6 +48,7 @@ function parseArgs(argv) {
       continue;
     }
     if (arg==='--check') { options.check=true; continue; }
+    if (arg==='--fail-on-empty') { options.failOnEmpty=true; continue; }
     if (arg==='--dry-run') { options.dryRun=true; continue; }
     if (arg==='--in-place') { options.inPlace=true; continue; }
     if (values.has(arg)) {
@@ -61,6 +63,9 @@ function parseArgs(argv) {
   }
   if (options.check && (options.dryRun || options.inPlace)) {
     throw new Error('--check cannot be combined with --dry-run or --in-place');
+  }
+  if (options.failOnEmpty && !(options.check && options.dir)) {
+    throw new Error('--fail-on-empty requires --check with --dir');
   }
   return options;
 }
@@ -287,6 +292,10 @@ async function run() {
       }
       const skipped=paths.length-processed-failed;
       process.stderr.write(`Processed: ${processed}, skipped: ${skipped}, failed: ${failed}\n`);
+      if (options.failOnEmpty && processed + failed === 0) {
+        process.stderr.write('No supported files matched the directory/check filters.\n');
+        return Math.max(exitCode, EXIT.changed);
+      }
       return exitCode;
     }
     if(options.input) {
