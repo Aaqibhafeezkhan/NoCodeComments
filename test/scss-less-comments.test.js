@@ -72,6 +72,11 @@ for (const language of ['scss', 'less']) {
     assert.equal(stripComments(source, language), expected);
   });
 
+  test(`${language}: a brace inside an unquoted url() does not close the rule`, () => {
+    const source = 'a{background:url(https://example.test/});--x:a // b;} //drop\n--w:hover{} //drop';
+    assert.equal(stripComments(source, language), 'a{background:url(https://example.test/});--x:a // b;} \n--w:hover{} ');
+  });
+
   test(`${language}: a top-level selector starting with -- is not a custom property`, () => {
     const source = '--widget:hover { color: red; } // remove\n.b { --x: a // b; color: blue; } // remove';
     assert.equal(stripComments(source, language), '--widget:hover { color: red; } \n.b { --x: a // b; color: blue; } ');

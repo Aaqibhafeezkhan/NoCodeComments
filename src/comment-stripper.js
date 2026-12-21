@@ -386,10 +386,13 @@ function outputTail(output, length = 200) {
 }
 // True when the output already written leaves a `{` open, outside strings and escapes.
 // Sass and Less accept declarations only inside a rule, so a top-level `--widget:hover {`
-// is a selector. `state` carries the brace depth between calls, so each chunk is read once.
+// is a selector. `state` carries the brace depth between calls, so each chunk is read once,
+// and skips the chunks listed in `state.opaque`.
 function insideBlock(output, state) {
-  if (output.length < state.chunk) Object.assign(state, { chunk: 0, depth: 0, quote: '', escape: false });
+  if (output.length < state.chunk) Object.assign(state, { chunk: 0, depth: 0, quote: '', escape: false, opaque: new Set() });
   for (; state.chunk < output.length; state.chunk += 1) {
+    // An unquoted url(...) is written as one chunk; braces inside it are part of the URL.
+    if (state.opaque.has(state.chunk)) continue;
     for (const char of output[state.chunk]) {
       if (state.escape) state.escape = false;
       else if (char === '\\') state.escape = true;
@@ -929,7 +932,7 @@ export function stripComments(code,language='generic'){
   let arithmeticDepth = 0;
   let mysqlDollars = false;
   let customValueEnd = -1;
-  const blockState = { chunk: 0, depth: 0, quote: "", escape: false };
+  const blockState = { chunk: 0, depth: 0, quote: "", escape: false, opaque: new Set() };
   const tripleStrings=profile.triple?['"""',"'''"]:[];let i=0;
   while(i<code.length){
     if (profile === profiles.dotenv && code[i] === '=') {
@@ -1093,7 +1096,7 @@ export function stripComments(code,language='generic'){
       if(end>i){output.push(code.slice(i,end));i=end;continue;}
     }
     if(profile.regex&&code[i]==='/'&&code[i+1]!=='/'&&code[i+1]!=='*'&&looksLikeRegexStart(code,i)){const end=consumeRegex(code,i);output.push(code.slice(i,end));i=end;continue;}
-    if(profile.cssUrls&&(code[i]==='u'||code[i]==='U')){const end=consumeCssUrl(code,i);if(end>i){output.push(code.slice(i,end));i=end;continue;}}
+    if(profile.cssUrls&&(code[i]==='u'||code[i]==='U')){const end=consumeCssUrl(code,i);if(end>i){blockState.opaque.add(output.length);output.push(code.slice(i,end));i=end;continue;}}
     if(profile.cssUrls&&code[i]==='-'&&i>=customValueEnd){const end=customPropertyValueEnd(code,i,lastSignificant(output));if(end>i&&insideBlock(output,blockState))customValueEnd=end;}
     if(profile.cssUrls&&i<customValueEnd&&code.startsWith('//',i)){output.push('//');i+=2;continue;}
     if(profile.cssUrls&&code.startsWith('//',i)&&code[i-1]===':'&&followsUrlScheme(outputTail(output),outputTail(output).length)){const end=bareUrlEnd(code,i);output.push(code.slice(i,end));i=end;continue;}
