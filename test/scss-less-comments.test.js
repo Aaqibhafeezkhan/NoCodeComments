@@ -53,6 +53,26 @@ for (const language of ['scss', 'less']) {
     assert.equal(stripComments(source, language), expected);
   });
 
+  test(`${language}: a property or variable colon before // is not a URL scheme`, () => {
+    const source = '.a {\n  color:// remove\n  red;\n  background-image:// remove\n  none;\n}\n@x:// remove\nred;\nx:// note';
+    const expected = '.a {\n  color:\n  red;\n  background-image:\n  none;\n}\n@x:\nred;\nx:';
+    assert.equal(stripComments(source, language), expected);
+  });
+
+  test(`${language}: keeps Unicode, escaped and long custom property names`, () => {
+    const long = `--${'a'.repeat(240)}`;
+    const source = `a { --café: a // b; --a\\:b: c // d; ${long}: e // f; color: red; } // drop`;
+    const expected = `a { --café: a // b; --a\\:b: c // d; ${long}: e // f; color: red; } `;
+    assert.equal(stripComments(source, language), expected);
+  });
+
+  test(`${language}: a quoted custom property value can continue on the next line`, () => {
+    const source = 'a { --x: "one \\\n// two"; color: red; } // drop';
+    assert.equal(stripComments(source, language), 'a { --x: "one \\\n// two"; color: red; } ');
+    const crlf = 'a { --x: "one \\\r\n// two"; color: red; } // drop';
+    assert.equal(stripComments(crlf, language), 'a { --x: "one \\\r\n// two"; color: red; } ');
+  });
+
   test(`${language}: a selector with -- after interpolation is not a custom property`, () => {
     const source = '.b#{$m}--mod:hover { c: d; } // c\n.e {} // f';
     assert.equal(stripComments(source, language), '.b#{$m}--mod:hover { c: d; } \n.e {} ');

@@ -287,31 +287,53 @@ function consumeCssUrl(source, start) {
   return source.length;
 }
 // A `//` right after a URL scheme, as in `--logo: https://example.test/a.svg`, is part of
-// a URL value rather than a SCSS or Less line comment.
+// a URL value rather than a SCSS or Less line comment. A name that starts a declaration,
+// such as `color:` after `{` or `;`, or a `$`/`@` variable, is not a scheme.
 function followsUrlScheme(source, index) {
-  return /(?:^|[^\w$.-])[a-z][a-z\d+.-]*:$/i.test(source.slice(Math.max(0, index - 40), index));
+  let k = index - 1;
+  if (source[k] !== ':') return false;
+  let wordStart = k;
+  while (wordStart > 0 && /[a-z\d+.-]/i.test(source[wordStart - 1])) wordStart -= 1;
+  if (wordStart === k || !/[a-z]/i.test(source[wordStart])) return false;
+  k = wordStart - 1;
+  if (k >= 0 && /[\w$@\\-]/.test(source[k])) return false;
+  while (k >= 0 && cssWhitespace.test(source[k])) k -= 1;
+  return k >= 0 && !['{', '}', ';'].includes(source[k]);
+}
+// Returns the end of a custom property name such as `--café` or `--a\:b` at `start`,
+// counting CSS escapes and non-ASCII characters as name characters.
+function customPropertyNameEnd(source, start) {
+  let i = start + 2;
+  while (i < source.length) {
+    if (source[i] === '\\' && i + 1 < source.length && !/[\r\n\f]/.test(source[i + 1])) i += 2;
+    else if (/[\w-]/.test(source[i]) || source.charCodeAt(i) >= 0x80) i += 1;
+    else break;
+  }
+  return i;
 }
 // Returns where the value of a custom property declaration such as `--x: a // b;` ends,
 // or -1 when no declaration begins at `start`. Sass and Less pass these values through to
 // CSS as written, so a `//` before that point is part of the value, not a line comment.
 // `previous` is the last significant character already written, so comments before the
 // declaration are ignored. The value ends at `;` or at the `}` that closes its rule,
-// outside strings, block comments and brackets. A quote that is not closed on its line
-// ends the value at that line.
+// outside strings, block comments and brackets. A quote that is not closed before an
+// unescaped line break ends the value at that line; an escaped line break continues it.
 function customPropertyValueEnd(source, start, previous) {
   // A `--` straight after `}` continues a selector such as `.b#{$m}--mod`, not a declaration.
   if (!source.startsWith('--', start) || source[start - 1] === '}' || !['', '{', '}', ';'].includes(previous)) return -1;
-  const declaration = /^--[\w-]*\s*:/.exec(source.slice(start, start + 200));
-  if (!declaration) return -1;
-  let i = start + declaration[0].length;
+  let i = customPropertyNameEnd(source, start);
+  while (cssWhitespace.test(source[i] || '')) i += 1;
+  if (source[i] !== ':') return -1;
+  i += 1;
   let depth = 0;
   while (i < source.length) {
     const char = source[i];
     if (char === '"' || char === "'") {
-      const end = lineEnd(source, i);
       let j = i + 1;
-      while (j < end && source[j] !== char) j += source[j] === '\\' ? 2 : 1;
-      if (j >= end) return end;
+      while (j < source.length && source[j] !== char && source[j] !== '\r' && source[j] !== '\n') {
+        j += source[j] === '\\' ? (source.startsWith('\r\n', j + 1) ? 3 : 2) : 1;
+      }
+      if (source[j] !== char) return lineEnd(source, j);
       i = j + 1;
     } else if (source.startsWith('/*', i)) i = consumeBlockComment(source, i, '/*', '*/');
     else if (char === '\\') i += 2;
