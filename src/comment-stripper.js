@@ -310,9 +310,17 @@ function bareUrlEnd(source, start) {
 // Returns the index after the `}` that closes the interpolation whose `{` is at `start`.
 function interpolationEnd(source, start) {
   let depth = 0;
-  for (let i = start; i < source.length; i += 1) {
-    if (source[i] === '{') depth += 1;
-    else if (source[i] === '}' && --depth === 0) return i + 1;
+  let i = start;
+  while (i < source.length) {
+    const char = source[i];
+    if (char === '"' || char === "'") i = consumeString(source, i, char);
+    else if (char === '\\') i += 2;
+    else if (source.startsWith('/*', i)) i = consumeBlockComment(source, i, '/*', '*/');
+    else {
+      if (char === '{') depth += 1;
+      else if (char === '}' && --depth === 0) return i + 1;
+      i += 1;
+    }
   }
   return source.length;
 }
@@ -384,25 +392,38 @@ function outputTail(output, length = 200) {
   for (let k = output.length - 1; k >= 0 && tail.length < length; k -= 1) tail = output[k] + tail;
   return tail;
 }
-// True when the output already written leaves a `{` open, outside strings and escapes.
-// Sass and Less accept declarations only inside a rule, so a top-level `--widget:hover {`
-// is a selector. `state` carries the brace depth between calls, so each chunk is read once,
-// and skips the chunks listed in `state.opaque`.
+// Grouping at-rules hold rules, not declarations, unless they sit inside a rule.
+const groupingAtRule = /^@(?:media|supports|container|layer|document|scope)\b/i;
+// True when the output already written is inside a block that holds declarations: a style
+// rule, or a block such as `@mixin` or `@media` nested in one. Sass and Less accept
+// declarations only there, so `--widget:hover {` at the top level or directly inside a
+// top-level `@media` is a selector. `state` carries the open blocks between calls, so each
+// chunk is read once, and skips the chunks listed in `state.opaque`. `state.quotes` lists
+// the profile's string delimiters, so braces in strings, escapes and Less backtick
+// JavaScript are not counted.
 function insideBlock(output, state) {
-  if (output.length < state.chunk) Object.assign(state, { chunk: 0, depth: 0, quote: '', escape: false, opaque: new Set() });
+  if (output.length < state.chunk) Object.assign(state, { chunk: 0, blocks: [], declarationBlocks: 0, prelude: '', quote: '', escape: false, opaque: new Set() });
   for (; state.chunk < output.length; state.chunk += 1) {
     // An unquoted url(...) is written as one chunk; braces inside it are part of the URL.
     if (state.opaque.has(state.chunk)) continue;
     for (const char of output[state.chunk]) {
-      if (state.escape) state.escape = false;
-      else if (char === '\\') state.escape = true;
-      else if (state.quote) { if (char === state.quote || char === '\n') state.quote = ''; }
-      else if (char === '"' || char === "'") state.quote = char;
-      else if (char === '{') state.depth += 1;
-      else if (char === '}' && state.depth > 0) state.depth -= 1;
+      if (state.escape) { state.escape = false; state.prelude += char; }
+      else if (char === '\\') { state.escape = true; state.prelude += char; }
+      else if (state.quote) { if (char === state.quote || (char === '\n' && state.quote !== '`')) state.quote = ''; }
+      else if (state.quotes.includes(char)) state.quote = char;
+      else if (char === '{') {
+        const holdsDeclarations = state.declarationBlocks > 0 || !groupingAtRule.test(state.prelude.trim());
+        state.blocks.push(holdsDeclarations);
+        if (holdsDeclarations) state.declarationBlocks += 1;
+        state.prelude = '';
+      } else if (char === '}') {
+        if (state.blocks.pop()) state.declarationBlocks -= 1;
+        state.prelude = '';
+      } else if (char === ';') state.prelude = '';
+      else state.prelude += char;
     }
   }
-  return state.depth > 0;
+  return state.declarationBlocks > 0;
 }
 function lastSignificant(output) {
   for (let k = output.length - 1; k >= 0; k -= 1) {
@@ -932,7 +953,7 @@ export function stripComments(code,language='generic'){
   let arithmeticDepth = 0;
   let mysqlDollars = false;
   let customValueEnd = -1;
-  const blockState = { chunk: 0, depth: 0, quote: "", escape: false, opaque: new Set() };
+  const blockState = { chunk: 0, blocks: [], declarationBlocks: 0, prelude: "", quote: "", escape: false, opaque: new Set(), quotes: profile.strings || [] };
   const tripleStrings=profile.triple?['"""',"'''"]:[];let i=0;
   while(i<code.length){
     if (profile === profiles.dotenv && code[i] === '=') {

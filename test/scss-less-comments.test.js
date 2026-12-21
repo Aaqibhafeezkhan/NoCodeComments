@@ -77,6 +77,17 @@ for (const language of ['scss', 'less']) {
     assert.equal(stripComments(source, language), 'a{background:url(https://example.test/});--x:a // b;} \n--w:hover{} ');
   });
 
+  test(`${language}: a -- selector directly inside a top-level @media is a selector`, () => {
+    const source = '@media screen { --widget:hover { color:red; // remove\n } } // remove\n@media print { .a { --x: a // b; @media (x) { --y: c // d; } } }';
+    const expected = '@media screen { --widget:hover { color:red; \n } } \n@media print { .a { --x: a // b; @media (x) { --y: c // d; } } }';
+    assert.equal(stripComments(source, language), expected);
+  });
+
+  test(`${language}: a quoted brace inside an interpolation in url() is not the end`, () => {
+    const source = 'a{background:url(#{f("}")}//icon.svg); color:red;} // drop';
+    assert.equal(stripComments(source, language), 'a{background:url(#{f("}")}//icon.svg); color:red;} ');
+  });
+
   test(`${language}: a top-level selector starting with -- is not a custom property`, () => {
     const source = '--widget:hover { color: red; } // remove\n.b { --x: a // b; color: blue; } // remove';
     assert.equal(stripComments(source, language), '--widget:hover { color: red; } \n.b { --x: a // b; color: blue; } ');
@@ -163,6 +174,11 @@ test('less: keeps a url() with interpolation', () => {
 test('less: keeps a custom property with an interpolated name', () => {
   const source = 'a { --@{name}: a // b; --x-@{i}: c // d; color: red; } // drop';
   assert.equal(stripComments(source, 'less'), 'a { --@{name}: a // b; --x-@{i}: c // d; color: red; } ');
+});
+
+test('less: braces inside backtick JavaScript do not change the rule', () => {
+  const source = 'a { @v: `/* } */ 5`; --x: a // b; } // drop';
+  assert.equal(stripComments(source, 'less'), 'a { @v: `/* } */ 5`; --x: a // b; } ');
 });
 
 test('plain CSS keeps // because CSS has no line comments', () => {
