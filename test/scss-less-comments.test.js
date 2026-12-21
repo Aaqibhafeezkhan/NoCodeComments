@@ -250,6 +250,16 @@ test('scss: deeply nested interpolation in a string does not overflow', () => {
   assert.equal(stripComments(deep + ' // drop', 'scss'), deep + ' ');
 });
 
+test('scss: spaces between nested url() arguments are part of the url', () => {
+  const kept = 'a { background: url(asset($x, $y)); color: red; } ';
+  assert.equal(stripComments(kept + '// drop', 'scss'), kept);
+});
+
+test('scss: an interpolated @media prelude is still @media', () => {
+  const source = '@media #{$bp} { --widget:hover { color:red; // drop\n } }\n@media #{"}"} { --w:hover { color:red; // drop\n } }';
+  assert.equal(stripComments(source, 'scss'), '@media #{$bp} { --widget:hover { color:red; \n } }\n@media #{"}"} { --w:hover { color:red; \n } }');
+});
+
 test('less: braces inside backtick JavaScript do not change the rule', () => {
   const source = 'a { @v: `/* } */ 5`; --x: a // b; } // drop';
   assert.equal(stripComments(source, 'less'), 'a { @v: `/* } */ 5`; --x: a // b; } ');

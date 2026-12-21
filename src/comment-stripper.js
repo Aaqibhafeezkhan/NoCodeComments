@@ -284,6 +284,7 @@ function consumeCssUrl(source, start) {
     else if (source[i] === '(') { depth += 1; i += 1; }
     else if (source[i] === ')' && depth > 0) { depth -= 1; i += 1; }
     else if (source[i] === ')') return i + 1;
+    else if (cssWhitespace.test(source[i]) && depth > 0) i += 1;
     else if (cssWhitespace.test(source[i])) {
       let next = i;
       while (cssWhitespace.test(source[next] || '')) next += 1;
@@ -445,16 +446,26 @@ const ruleListAtRules = { SCSS: /^@(?:media|supports)\b/i };
 // chunks listed in `state.opaque`. `state.quotes` lists the profile's string delimiters, so
 // braces in strings, escapes and Less backtick JavaScript are not counted.
 function insideBlock(output, state) {
-  if (output.length < state.chunk) Object.assign(state, { chunk: 0, blocks: [], declarationBlocks: 0, prelude: '', quote: '', escape: false, opaque: new Set() });
+  if (output.length < state.chunk) Object.assign(state, { chunk: 0, blocks: [], declarationBlocks: 0, prelude: '', quote: '', escape: false, opaque: new Set(), interpolation: 0 });
   for (; state.chunk < output.length; state.chunk += 1) {
     // An unquoted url(...) is written as one chunk; braces inside it are part of the URL.
     if (state.opaque.has(state.chunk)) continue;
     for (const char of output[state.chunk]) {
       if (state.escape) { state.escape = false; state.prelude += char; }
       else if (char === '\\') { state.escape = true; state.prelude += char; }
-      else if (state.quote) { if (char === state.quote || (char === '\n' && state.quote !== '`')) state.quote = ''; }
-      else if (state.quotes.includes(char)) state.quote = char;
-      else if (char === '{') {
+      else if (state.quote) {
+        if (char === state.quote || (char === '\n' && state.quote !== '`')) state.quote = '';
+        if (state.interpolation > 0) state.prelude += char;
+      }
+      else if (state.quotes.includes(char)) { state.quote = char; if (state.interpolation > 0) state.prelude += char; }
+      // `#{...}` and `@{...}` interpolation, as in `@media #{$bp}`, is part of the prelude.
+      else if (char === '{' && (state.interpolation > 0 || state.prelude.endsWith('#') || state.prelude.endsWith('@'))) {
+        state.interpolation += 1;
+        state.prelude += char;
+      } else if (char === '}' && state.interpolation > 0) {
+        state.interpolation -= 1;
+        state.prelude += char;
+      } else if (char === '{') {
         const holdsDeclarations = state.blocks.length > 0 || !(state.ruleList && state.ruleList.test(state.prelude.trim()));
         state.blocks.push(holdsDeclarations);
         if (holdsDeclarations) state.declarationBlocks += 1;
@@ -996,7 +1007,7 @@ export function stripComments(code,language='generic'){
   let arithmeticDepth = 0;
   let mysqlDollars = false;
   let customValueEnd = -1;
-  const blockState = { chunk: 0, blocks: [], declarationBlocks: 0, prelude: "", quote: "", escape: false, opaque: new Set(), quotes: profile.strings || [], ruleList: ruleListAtRules[profile.name] || null };
+  const blockState = { chunk: 0, blocks: [], declarationBlocks: 0, interpolation: 0, prelude: "", quote: "", escape: false, opaque: new Set(), quotes: profile.strings || [], ruleList: ruleListAtRules[profile.name] || null };
   const tripleStrings=profile.triple?['"""',"'''"]:[];let i=0;
   while(i<code.length){
     if (profile === profiles.dotenv && code[i] === '=') {
