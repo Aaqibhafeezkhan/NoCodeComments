@@ -290,7 +290,7 @@ function consumeCssUrl(source, start) {
 // A `//` right after a URL scheme, as in `--logo: https://example.test/a.svg`, is part of
 // a URL value rather than a SCSS or Less line comment. A name that starts a declaration,
 // such as `color:` after `{` or `;`, or a `$`/`@` variable, is not a scheme.
-function followsUrlScheme(source, index, truncated = false) {
+function followsUrlScheme(source, index, truncated = false, mapKeys = false) {
   let k = index - 1;
   if (source[k] !== ':') return false;
   let wordStart = k;
@@ -301,14 +301,16 @@ function followsUrlScheme(source, index, truncated = false) {
   if (k >= 0 && /[\w$@\\-]/.test(source[k])) return false;
   while (k >= 0 && cssWhitespace.test(source[k])) k -= 1;
   if (k < 0) return truncated ? null : false;
+  // In SCSS, a word after `(` or `,` and before `:` is a map key, as in `(primary:// note`.
+  if (mapKeys && (source[k] === '(' || source[k] === ',')) return false;
   return !['{', '}', ';'].includes(source[k]);
 }
 // Runs followsUrlScheme on the output already written, reading further back only while
 // the answer depends on earlier text, as after a long run of spaces.
-function outputFollowsUrlScheme(output) {
+function outputFollowsUrlScheme(output, mapKeys) {
   for (let length = 200; ; length *= 4) {
     const tail = outputTail(output, length);
-    const result = followsUrlScheme(tail, tail.length, tail.length >= length);
+    const result = followsUrlScheme(tail, tail.length, tail.length >= length, mapKeys);
     if (result !== null) return result;
   }
 }
@@ -322,13 +324,25 @@ function bareUrlEnd(source, start) {
   }
   return Math.min(i, source.length);
 }
+// Returns the end of a SCSS string at `start`, reading `#{...}` inside it whole, so
+// `"#{"//"}"` with the same quote nested in the interpolation is one string.
+function consumeInterpolatedString(source, start, delimiter) {
+  let i = start + 1;
+  while (i < source.length) {
+    if (source[i] === '\\') i += 2;
+    else if (source.startsWith('#{', i)) i = interpolationEnd(source, i + 1);
+    else if (source[i] === delimiter) return i + 1;
+    else i += 1;
+  }
+  return source.length;
+}
 // Returns the index after the `}` that closes the interpolation whose `{` is at `start`.
 function interpolationEnd(source, start) {
   let depth = 0;
   let i = start;
   while (i < source.length) {
     const char = source[i];
-    if (char === '"' || char === "'") i = consumeString(source, i, char);
+    if (char === '"' || char === "'") i = consumeInterpolatedString(source, i, char);
     else if (char === '\\') i += 2;
     else if (source.startsWith('/*', i)) i = consumeBlockComment(source, i, '/*', '*/');
     else {
@@ -372,7 +386,7 @@ function customPropertyNameEnd(source, start) {
 // declaration are ignored. The value ends at `;` or at the `}` that closes its rule,
 // outside strings, block comments and brackets. A quote that is not closed before an
 // unescaped line break ends the value at that line; an escaped line break continues it.
-function customPropertyValueEnd(source, start, previous) {
+function customPropertyValueEnd(source, start, previous, profile) {
   // A `--` straight after an interpolation continues a selector such as `.b#{$m}--mod`.
   if (!source.startsWith('--', start) || (source[start - 1] === '}' && closesInterpolation(source, start - 1)) || !['', '{', '}', ';'].includes(previous)) return -1;
   let i = customPropertyNameEnd(source, start);
@@ -387,10 +401,16 @@ function customPropertyValueEnd(source, start, previous) {
     if (char === '"' || char === "'") {
       let j = i + 1;
       while (j < source.length && source[j] !== char && source[j] !== '\r' && source[j] !== '\n') {
-        j += source[j] === '\\' ? (source.startsWith('\r\n', j + 1) ? 3 : 2) : 1;
+        if (profile.interpolatedStrings && source.startsWith('#{', j)) j = interpolationEnd(source, j + 1);
+        else j += source[j] === '\\' ? (source.startsWith('\r\n', j + 1) ? 3 : 2) : 1;
       }
       if (source[j] !== char) return lineEnd(source, j);
       i = j + 1;
+    } else if (char === '`' && profile.strings.includes('`')) {
+      // Less inline JavaScript, which may contain `;` or `}`.
+      const close = source.indexOf('`', i + 1);
+      if (close < 0) return lineEnd(source, i);
+      i = close + 1;
     } else if (source.startsWith('/*', i)) i = consumeBlockComment(source, i, '/*', '*/');
     else if ((char === 'u' || char === 'U') && consumeCssUrl(source, i) > i) i = consumeCssUrl(source, i);
     else if (char === '\\') i += 2;
@@ -1123,7 +1143,8 @@ export function stripComments(code,language='generic'){
       continue;
     }
     if (profile.strings.includes(code[i])) {
-      const end = profile.tomlStrings ? consumeTomlString(code, i) : consumeString(code, i, code[i]);
+      const end = profile.tomlStrings ? consumeTomlString(code, i) : profile.interpolatedStrings ? consumeInterpolatedString(code, i, code[i]) : consumeString(code, i, code[i]);
+      if (profile.cssUrls) blockState.opaque.add(output.length);
       output.push(code.slice(i, end));
       i = end;
       continue;
@@ -1134,9 +1155,9 @@ export function stripComments(code,language='generic'){
     }
     if(profile.regex&&code[i]==='/'&&code[i+1]!=='/'&&code[i+1]!=='*'&&looksLikeRegexStart(code,i)){const end=consumeRegex(code,i);output.push(code.slice(i,end));i=end;continue;}
     if(profile.cssUrls&&(code[i]==='u'||code[i]==='U')){const end=consumeCssUrl(code,i);if(end>i){blockState.opaque.add(output.length);output.push(code.slice(i,end));i=end;continue;}}
-    if(profile.cssUrls&&code.startsWith('--',i)&&i>=customValueEnd&&insideBlock(output,blockState)){const end=customPropertyValueEnd(code,i,lastSignificant(output));if(end>i)customValueEnd=end;}
+    if(profile.cssUrls&&code.startsWith('--',i)&&i>=customValueEnd&&insideBlock(output,blockState)){const end=customPropertyValueEnd(code,i,lastSignificant(output),profile);if(end>i)customValueEnd=end;}
     if(profile.cssUrls&&i<customValueEnd&&code.startsWith('//',i)){output.push('//');i+=2;continue;}
-    if(profile.cssUrls&&code.startsWith('//',i)&&code[i-1]===':'&&outputFollowsUrlScheme(output)){const end=bareUrlEnd(code,i);output.push(code.slice(i,end));i=end;continue;}
+    if(profile.cssUrls&&code.startsWith('//',i)&&code[i-1]===':'&&outputFollowsUrlScheme(output,profile.mapKeys)){const end=bareUrlEnd(code,i);output.push(code.slice(i,end));i=end;continue;}
     let matched=false;
     for(const [opening,closing] of profile.block.slice().sort((a,b)=>b[0].length-a[0].length)){
       if(!code.startsWith(opening,i))continue;

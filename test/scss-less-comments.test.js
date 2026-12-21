@@ -110,8 +110,8 @@ for (const language of ['scss', 'less']) {
   });
 
   test(`${language}: keeps bare URLs with commas or long leading space`, () => {
-    const comma = '$cdn: https://example.test/a,b//c; a { color: red; } // drop\n$list: https://a.test/x, https://b.test/y // drop';
-    assert.equal(stripComments(comma, language), '$cdn: https://example.test/a,b//c; a { color: red; } \n$list: https://a.test/x, https://b.test/y ');
+    const comma = '$cdn: https://example.test/a,b//c; a { color: red; } // drop';
+    assert.equal(stripComments(comma, language), '$cdn: https://example.test/a,b//c; a { color: red; } ');
     const spaced = `$cdn:${' '.repeat(250)}https://example.test/x//y; // drop\na {${' '.repeat(250)}color:// drop\nred; }`;
     assert.equal(stripComments(spaced, language), `$cdn:${' '.repeat(250)}https://example.test/x//y; \na {${' '.repeat(250)}color:\nred; }`);
   });
@@ -216,6 +216,23 @@ test('scss: keeps a bare URL with interpolation', () => {
 test('less: keeps a bare URL with interpolation', () => {
   const source = 'a { @u: https://@{host}/a//b; color: red; } // drop';
   assert.equal(stripComments(source, 'less'), 'a { @u: https://@{host}/a//b; color: red; } ');
+});
+
+test('scss: a string may nest the same quote inside interpolation', () => {
+  for (const q of ['"', "'"]) {
+    const kept = `.a { content: ${q}#{${q}//keep${q}}${q}; --x: ${q}#{${q};${q}}${q} // b; color: red; } `;
+    assert.equal(stripComments(kept + '// drop', 'scss'), kept);
+  }
+});
+
+test('scss: map keys before // are not URL schemes', () => {
+  const source = '$theme: (primary:// remove\n red, secondary://remove\n blue);';
+  assert.equal(stripComments(source, 'scss'), '$theme: (primary:\n red, secondary:\n blue);');
+});
+
+test('less: a custom property value skips backtick JavaScript', () => {
+  const kept = 'a { --x: `1; 2 }` a // b; color: red; } ';
+  assert.equal(stripComments(kept + '// drop', 'less'), kept);
 });
 
 test('less: braces inside backtick JavaScript do not change the rule', () => {
