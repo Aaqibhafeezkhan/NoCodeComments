@@ -88,6 +88,11 @@ for (const language of ['scss', 'less']) {
     assert.equal(stripComments(source, language), 'a{background:url(#{f("}")}//icon.svg); color:red;} ');
   });
 
+  test(`${language}: many top-level -- selectors each lose their comment`, () => {
+    const rule = '--widget:hover { color: red; } //drop\n';
+    assert.equal(stripComments(rule.repeat(50), language), '--widget:hover { color: red; } \n'.repeat(50));
+  });
+
   test(`${language}: a top-level selector starting with -- is not a custom property`, () => {
     const source = '--widget:hover { color: red; } // remove\n.b { --x: a // b; color: blue; } // remove';
     assert.equal(stripComments(source, language), '--widget:hover { color: red; } \n.b { --x: a // b; color: blue; } ');
@@ -201,6 +206,16 @@ test('scss: a -- selector directly inside a top-level @media or @supports is a s
 test('less: a -- name directly inside a top-level @media is a custom property', () => {
   const source = '@media screen { --widget:hover { color:red; // kept\n } }\n@supports (color:red) { --w:hover { color:red; // kept\n } } // drop';
   assert.equal(stripComments(source, 'less'), '@media screen { --widget:hover { color:red; // kept\n } }\n@supports (color:red) { --w:hover { color:red; // kept\n } } ');
+});
+
+test('scss: keeps a bare URL with interpolation', () => {
+  const source = 'a { $u: https://#{$host}/a//b; color: red; } // drop';
+  assert.equal(stripComments(source, 'scss'), 'a { $u: https://#{$host}/a//b; color: red; } ');
+});
+
+test('less: keeps a bare URL with interpolation', () => {
+  const source = 'a { @u: https://@{host}/a//b; color: red; } // drop';
+  assert.equal(stripComments(source, 'less'), 'a { @u: https://@{host}/a//b; color: red; } ');
 });
 
 test('less: braces inside backtick JavaScript do not change the rule', () => {

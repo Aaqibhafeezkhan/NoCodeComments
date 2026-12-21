@@ -312,10 +312,14 @@ function outputFollowsUrlScheme(output) {
     if (result !== null) return result;
   }
 }
-// Returns the end of a bare URL that starts with the `//` at `start`, as in `$cdn: https://a//b`.
+// Returns the end of a bare URL that starts with the `//` at `start`, as in `$cdn: https://a//b`,
+// reading `#{...}` and `@{...}` interpolation inside it whole.
 function bareUrlEnd(source, start) {
   let i = start + 2;
-  while (i < source.length && !cssWhitespace.test(source[i]) && !';})"\''.includes(source[i]) && !source.startsWith('/*', i)) i += source[i] === '\\' ? 2 : 1;
+  while (i < source.length && !cssWhitespace.test(source[i]) && !';})"\''.includes(source[i]) && !source.startsWith('/*', i)) {
+    if (source.startsWith('#{', i) || source.startsWith('@{', i)) i = interpolationEnd(source, i + 1);
+    else i += source[i] === '\\' ? 2 : 1;
+  }
   return Math.min(i, source.length);
 }
 // Returns the index after the `}` that closes the interpolation whose `{` is at `start`.
@@ -1130,7 +1134,7 @@ export function stripComments(code,language='generic'){
     }
     if(profile.regex&&code[i]==='/'&&code[i+1]!=='/'&&code[i+1]!=='*'&&looksLikeRegexStart(code,i)){const end=consumeRegex(code,i);output.push(code.slice(i,end));i=end;continue;}
     if(profile.cssUrls&&(code[i]==='u'||code[i]==='U')){const end=consumeCssUrl(code,i);if(end>i){blockState.opaque.add(output.length);output.push(code.slice(i,end));i=end;continue;}}
-    if(profile.cssUrls&&code[i]==='-'&&i>=customValueEnd){const end=customPropertyValueEnd(code,i,lastSignificant(output));if(end>i&&insideBlock(output,blockState))customValueEnd=end;}
+    if(profile.cssUrls&&code.startsWith('--',i)&&i>=customValueEnd&&insideBlock(output,blockState)){const end=customPropertyValueEnd(code,i,lastSignificant(output));if(end>i)customValueEnd=end;}
     if(profile.cssUrls&&i<customValueEnd&&code.startsWith('//',i)){output.push('//');i+=2;continue;}
     if(profile.cssUrls&&code.startsWith('//',i)&&code[i-1]===':'&&outputFollowsUrlScheme(output)){const end=bareUrlEnd(code,i);output.push(code.slice(i,end));i=end;continue;}
     let matched=false;
