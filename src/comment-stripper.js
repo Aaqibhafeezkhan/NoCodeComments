@@ -290,21 +290,32 @@ function consumeCssUrl(source, start) {
 // A `//` right after a URL scheme, as in `--logo: https://example.test/a.svg`, is part of
 // a URL value rather than a SCSS or Less line comment. A name that starts a declaration,
 // such as `color:` after `{` or `;`, or a `$`/`@` variable, is not a scheme.
-function followsUrlScheme(source, index) {
+function followsUrlScheme(source, index, truncated = false) {
   let k = index - 1;
   if (source[k] !== ':') return false;
   let wordStart = k;
   while (wordStart > 0 && /[a-z\d+.-]/i.test(source[wordStart - 1])) wordStart -= 1;
+  if (wordStart === 0 && truncated) return null;
   if (wordStart === k || !/[a-z]/i.test(source[wordStart])) return false;
   k = wordStart - 1;
   if (k >= 0 && /[\w$@\\-]/.test(source[k])) return false;
   while (k >= 0 && cssWhitespace.test(source[k])) k -= 1;
-  return k >= 0 && !['{', '}', ';'].includes(source[k]);
+  if (k < 0) return truncated ? null : false;
+  return !['{', '}', ';'].includes(source[k]);
+}
+// Runs followsUrlScheme on the output already written, reading further back only while
+// the answer depends on earlier text, as after a long run of spaces.
+function outputFollowsUrlScheme(output) {
+  for (let length = 200; ; length *= 4) {
+    const tail = outputTail(output, length);
+    const result = followsUrlScheme(tail, tail.length, tail.length >= length);
+    if (result !== null) return result;
+  }
 }
 // Returns the end of a bare URL that starts with the `//` at `start`, as in `$cdn: https://a//b`.
 function bareUrlEnd(source, start) {
   let i = start + 2;
-  while (i < source.length && !cssWhitespace.test(source[i]) && !';}),"\''.includes(source[i]) && !source.startsWith('/*', i)) i += source[i] === '\\' ? 2 : 1;
+  while (i < source.length && !cssWhitespace.test(source[i]) && !';})"\''.includes(source[i]) && !source.startsWith('/*', i)) i += source[i] === '\\' ? 2 : 1;
   return Math.min(i, source.length);
 }
 // Returns the index after the `}` that closes the interpolation whose `{` is at `start`.
@@ -1120,7 +1131,7 @@ export function stripComments(code,language='generic'){
     if(profile.cssUrls&&(code[i]==='u'||code[i]==='U')){const end=consumeCssUrl(code,i);if(end>i){blockState.opaque.add(output.length);output.push(code.slice(i,end));i=end;continue;}}
     if(profile.cssUrls&&code[i]==='-'&&i>=customValueEnd){const end=customPropertyValueEnd(code,i,lastSignificant(output));if(end>i&&insideBlock(output,blockState))customValueEnd=end;}
     if(profile.cssUrls&&i<customValueEnd&&code.startsWith('//',i)){output.push('//');i+=2;continue;}
-    if(profile.cssUrls&&code.startsWith('//',i)&&code[i-1]===':'&&followsUrlScheme(outputTail(output),outputTail(output).length)){const end=bareUrlEnd(code,i);output.push(code.slice(i,end));i=end;continue;}
+    if(profile.cssUrls&&code.startsWith('//',i)&&code[i-1]===':'&&outputFollowsUrlScheme(output)){const end=bareUrlEnd(code,i);output.push(code.slice(i,end));i=end;continue;}
     let matched=false;
     for(const [opening,closing] of profile.block.slice().sort((a,b)=>b[0].length-a[0].length)){
       if(!code.startsWith(opening,i))continue;

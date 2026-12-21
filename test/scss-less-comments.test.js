@@ -104,6 +104,19 @@ for (const language of ['scss', 'less']) {
     assert.equal(stripComments('a { $cdn: https://example.test/x/*remove*/; }', language), 'a { $cdn: https://example.test/x; }');
   });
 
+  test(`${language}: keeps bare URLs with commas or long leading space`, () => {
+    const comma = '$cdn: https://example.test/a,b//c; a { color: red; } // drop\n$list: https://a.test/x, https://b.test/y // drop';
+    assert.equal(stripComments(comma, language), '$cdn: https://example.test/a,b//c; a { color: red; } \n$list: https://a.test/x, https://b.test/y ');
+    const spaced = `$cdn:${' '.repeat(250)}https://example.test/x//y; // drop\na {${' '.repeat(250)}color:// drop\nred; }`;
+    assert.equal(stripComments(spaced, language), `$cdn:${' '.repeat(250)}https://example.test/x//y; \na {${' '.repeat(250)}color:\nred; }`);
+  });
+
+  test(`${language}: a -- name with braces inside a rule stays a custom property`, () => {
+    // Sass parses any `--` name inside a rule as a custom property and keeps `//` in its value.
+    const source = '.parent { --widget:hover { color:red; // kept\n } } // drop';
+    assert.equal(stripComments(source, language), '.parent { --widget:hover { color:red; // kept\n } } ');
+  });
+
   test(`${language}: keeps a whole bare URL with repeated slashes`, () => {
     const source = 'a { $cdn: https://example.test/a//b; color: red; } // drop';
     assert.equal(stripComments(source, language), 'a { $cdn: https://example.test/a//b; color: red; } ');
