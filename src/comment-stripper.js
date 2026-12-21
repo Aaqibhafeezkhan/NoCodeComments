@@ -260,6 +260,75 @@ function consumeRustLifetime(source, start) {
   return source[rustLifetime.lastIndex] === "'" ? start : rustLifetime.lastIndex;
 }
 
+const cssWhitespace = /[ \t\r\n\f]/;
+function lineEnd(source, index) {
+  while (index < source.length && source[index] !== '\r' && source[index] !== '\n') index += 1;
+  return index;
+}
+// Returns the end of an unquoted CSS url(...) token, or `start` when none begins there.
+// Its contents may hold `//`, as in url(//cdn.example.test/a.png), which is not a line comment.
+// CSS allows whitespace, including line breaks, around the URL inside the parentheses.
+// A quoted URL is left to the string handling. A malformed token keeps the rest of the
+// line on which it stops, so a value that may not be a comment is never removed.
+function consumeCssUrl(source, start) {
+  if (source.slice(start, start + 4).toLowerCase() !== 'url(' || /[\w-]/.test(source[start - 1] || '')) return start;
+  let i = start + 4;
+  while (cssWhitespace.test(source[i] || '')) i += 1;
+  if (source[i] === '"' || source[i] === "'") return start;
+  while (i < source.length) {
+    if (source[i] === '\\') i += 2;
+    else if (source[i] === ')') return i + 1;
+    else if (cssWhitespace.test(source[i])) {
+      let next = i;
+      while (cssWhitespace.test(source[next] || '')) next += 1;
+      return source[next] === ')' ? next + 1 : lineEnd(source, i);
+    } else i += 1;
+  }
+  return source.length;
+}
+// A `//` right after a URL scheme, as in `--logo: https://example.test/a.svg`, is part of
+// a URL value rather than a SCSS or Less line comment.
+function followsUrlScheme(source, index) {
+  return /(?:^|[^\w$.-])[a-z][a-z\d+.-]*:$/i.test(source.slice(Math.max(0, index - 40), index));
+}
+// Returns where the value of a custom property declaration such as `--x: a // b;` ends,
+// or -1 when no declaration begins at `start`. Sass and Less pass these values through to
+// CSS as written, so a `//` before that point is part of the value, not a line comment.
+// `previous` is the last significant character already written, so comments before the
+// declaration are ignored. The value ends at `;` or at the `}` that closes its rule,
+// outside strings, block comments and brackets. A quote that is not closed on its line
+// ends the value at that line.
+function customPropertyValueEnd(source, start, previous) {
+  // A `--` straight after `}` continues a selector such as `.b#{$m}--mod`, not a declaration.
+  if (!source.startsWith('--', start) || source[start - 1] === '}' || !['', '{', '}', ';'].includes(previous)) return -1;
+  const declaration = /^--[\w-]*\s*:/.exec(source.slice(start, start + 200));
+  if (!declaration) return -1;
+  let i = start + declaration[0].length;
+  let depth = 0;
+  while (i < source.length) {
+    const char = source[i];
+    if (char === '"' || char === "'") {
+      const end = lineEnd(source, i);
+      let j = i + 1;
+      while (j < end && source[j] !== char) j += source[j] === '\\' ? 2 : 1;
+      if (j >= end) return end;
+      i = j + 1;
+    } else if (source.startsWith('/*', i)) i = consumeBlockComment(source, i, '/*', '*/');
+    else if (char === '\\') i += 2;
+    else if (char === '(' || char === '[' || char === '{') { depth += 1; i += 1; }
+    else if ((char === ')' || char === ']' || char === '}') && depth > 0) { depth -= 1; i += 1; }
+    else if (depth === 0 && (char === ';' || char === '}')) return i;
+    else i += 1;
+  }
+  return source.length;
+}
+function lastSignificant(output) {
+  for (let k = output.length - 1; k >= 0; k -= 1) {
+    const match = /\S(?=\s*$)/.exec(output[k]);
+    if (match) return match[0];
+  }
+  return '';
+}
 function consumeBlockComment(source,start,opening,closing,nested=false){let i=start+opening.length;let depth=1;while(i<source.length){if(nested&&source.startsWith(opening,i)){depth+=1;i+=opening.length;continue;}if(source.startsWith(closing,i)){depth-=1;i+=closing.length;if(depth===0)return i;continue;}i+=1;}return source.length;}
 function appendLineBreaks(source,start,end,output){const removed=source.slice(start,end);const breaks=removed.match(/\r\n|\r|\n/g);if(breaks)output.push(breaks.join(''));}
 function matchesLineMarker(source,index,markers){for(const marker of markers.slice().sort((a,b)=>b.length-a.length))if(source.startsWith(marker,index))return marker;return'';}
@@ -780,6 +849,7 @@ export function stripComments(code,language='generic'){
   const shellHeredocs = profile === profiles.shell ? [] : null;
   let arithmeticDepth = 0;
   let mysqlDollars = false;
+  let customValueEnd = -1;
   const tripleStrings=profile.triple?['"""',"'''"]:[];let i=0;
   while(i<code.length){
     if (profile === profiles.dotenv && code[i] === '=') {
@@ -926,6 +996,12 @@ export function stripComments(code,language='generic'){
       i = stripTemplateLiteral(code, i, output);
       continue;
     }
+    // Inside a custom property value, a quote that does not close before the value ends is text.
+    if (i < customValueEnd && (code[i] === '"' || code[i] === "'") && consumeString(code, i, code[i]) > customValueEnd) {
+      output.push(code[i]);
+      i += 1;
+      continue;
+    }
     if (profile.strings.includes(code[i])) {
       const end = profile.tomlStrings ? consumeTomlString(code, i) : consumeString(code, i, code[i]);
       output.push(code.slice(i, end));
@@ -937,6 +1013,10 @@ export function stripComments(code,language='generic'){
       if(end>i){output.push(code.slice(i,end));i=end;continue;}
     }
     if(profile.regex&&code[i]==='/'&&code[i+1]!=='/'&&code[i+1]!=='*'&&looksLikeRegexStart(code,i)){const end=consumeRegex(code,i);output.push(code.slice(i,end));i=end;continue;}
+    if(profile.cssUrls&&(code[i]==='u'||code[i]==='U')){const end=consumeCssUrl(code,i);if(end>i){output.push(code.slice(i,end));i=end;continue;}}
+    if(profile.cssUrls&&code[i]==='-'&&i>=customValueEnd){const end=customPropertyValueEnd(code,i,lastSignificant(output));if(end>i)customValueEnd=end;}
+    if(profile.cssUrls&&i<customValueEnd&&code.startsWith('//',i)){output.push('//');i+=2;continue;}
+    if(profile.cssUrls&&code.startsWith('//',i)&&followsUrlScheme(code,i)){output.push('//');i+=2;continue;}
     let matched=false;
     for(const [opening,closing] of profile.block.slice().sort((a,b)=>b[0].length-a[0].length)){
       if(!code.startsWith(opening,i))continue;

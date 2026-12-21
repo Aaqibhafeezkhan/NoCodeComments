@@ -10,7 +10,8 @@ Phase 0 defines the contract for the existing transformation engine and document
 | --- | --- | --- | --- | --- |
 | C / C++ / C# / Java / JS / TS / Go / Rust / Swift / Kotlin / Scala / Dart / Groovy / D / Solidity | `//` | `/* */` | quotes; template strings where supported | JS/TS/related regex literals where enabled |
 | PHP | `//`, `#` | `/* */` | quotes | conservative regex literals |
-| CSS / SCSS / Less | none | `/* */` | quotes | stylesheet profile |
+| CSS | none | `/* */` | quotes | stylesheet profile |
+| SCSS / Less | `//` | `/* */` | quotes; Less inline JavaScript in backticks | unquoted `url(...)`, URL schemes such as `https://` and custom property values keep their `//` |
 | HTML / XML / SVG | none | `<!-- -->` | quotes | markup profile |
 | Python / R / Shell / PowerShell / YAML / Elixir / Nim | `#` | profile-specific where applicable | quotes | triple strings or PowerShell blocks where applicable |
 | Ruby | `#` | `=begin` / `=end` | quotes | block-comment profile |

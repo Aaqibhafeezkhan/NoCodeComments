@@ -1,0 +1,95 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { stripComments } from '../src/comment-stripper.js';
+import { detectLanguageByFilename } from '../src/languages.js';
+
+for (const language of ['scss', 'less']) {
+  test(`${language}: strips line comments and keeps line breaks`, () => {
+    const source = '// header\n$color: red; // trailing\r\n.a { color: $color; }';
+    assert.equal(stripComments(source, language), '\n$color: red; \r\n.a { color: $color; }');
+  });
+
+  test(`${language}: keeps unquoted https and protocol-relative url() values`, () => {
+    const source = [
+      '.a { background: url(https://example.test/a.png); } // drop',
+      '.b { background: URL( //cdn.example.test/icon.svg ); } // drop',
+      '.c { background: url(a\\)//b.png); }',
+    ].join('\n');
+    const expected = [
+      '.a { background: url(https://example.test/a.png); } ',
+      '.b { background: URL( //cdn.example.test/icon.svg ); } ',
+      '.c { background: url(a\\)//b.png); }',
+    ].join('\n');
+    assert.equal(stripComments(source, language), expected);
+  });
+
+  test(`${language}: keeps bare URL values but still strips the trailing comment`, () => {
+    const source = 'a { --endpoint: https://example.org/logo.svg; $cdn:ftp://files.example.test/x; } //post\nb { color: red; } // drop';
+    const expected = 'a { --endpoint: https://example.org/logo.svg; $cdn:ftp://files.example.test/x; } \nb { color: red; } ';
+    assert.equal(stripComments(source, language), expected);
+  });
+
+  test(`${language}: keeps a url() whose value sits on its own line`, () => {
+    const source = 'a {\n  background: url(\n    //cdn.example.test/x.png\n  ); // drop\n}';
+    const expected = 'a {\n  background: url(\n    //cdn.example.test/x.png\n  ); \n}';
+    assert.equal(stripComments(source, language), expected);
+  });
+
+  test(`${language}: still strips a comment after a selector or a variable colon`, () => {
+    const source = 'a:hover//c\n$x://c\n.a { b: url(x y); } // keep: malformed url keeps its line';
+    const expected = 'a:hover\n$x:\n.a { b: url(x y); } // keep: malformed url keeps its line';
+    assert.equal(stripComments(source, language), expected);
+  });
+
+  test(`${language}: keeps custom property values as written`, () => {
+    const source = ':root {\n  --divider: a // b;\n  --map: { x: 1 // y };\n  --last: c // d\n} // drop';
+    const expected = ':root {\n  --divider: a // b;\n  --map: { x: 1 // y };\n  --last: c // d\n} ';
+    assert.equal(stripComments(source, language), expected);
+  });
+
+  test(`${language}: still removes block comments inside and before custom properties`, () => {
+    const source = '.a {\n  // note\n  /* lead */ --x: red /* gone; */ // kept;\n  --y: "/* q; */"; /*b*/color: blue;\n} // tail';
+    const expected = '.a {\n  \n   --x: red  // kept;\n  --y: "/* q; */"; color: blue;\n} ';
+    assert.equal(stripComments(source, language), expected);
+  });
+
+  test(`${language}: a selector with -- after interpolation is not a custom property`, () => {
+    const source = '.b#{$m}--mod:hover { c: d; } // c\n.e {} // f';
+    assert.equal(stripComments(source, language), '.b#{$m}--mod:hover { c: d; } \n.e {} ');
+  });
+
+  test(`${language}: an apostrophe in a custom property value does not hide later comments`, () => {
+    const source = 'a { --x: 1 // it\'s\n}\nb {} // c';
+    assert.equal(stripComments(source, language), 'a { --x: 1 // it\'s\n}\nb {} ');
+  });
+
+  test(`${language}: keeps comment markers inside quoted strings and quoted urls`, () => {
+    const source = '.a { content: "// keep /* keep */"; background: url("//cdn.example.test/x.png"); } // drop\n@import \'//cdn.example.test/base\';';
+    const expected = '.a { content: "// keep /* keep */"; background: url("//cdn.example.test/x.png"); } \n@import \'//cdn.example.test/base\';';
+    assert.equal(stripComments(source, language), expected);
+  });
+
+  test(`${language}: removes block comments as before`, () => {
+    assert.equal(stripComments('.a { /* one\ntwo */ color: red; }', language), '.a { \n color: red; }');
+  });
+
+  test(`${language}: keeps the rest of the line when url() is not closed`, () => {
+    const source = '.a { background: url(//cdn.example.test/x.png // not closed\n}';
+    assert.equal(stripComments(source, language), source);
+  });
+}
+
+test('less: keeps inline JavaScript in backticks', () => {
+  assert.equal(stripComments('@v: `1 // 2`; // drop', 'less'), '@v: `1 // 2`; ');
+});
+
+test('plain CSS keeps // because CSS has no line comments', () => {
+  const source = '.a { background: url(//cdn.example.test/x.png); } // not a CSS comment\n/* drop */';
+  assert.equal(stripComments(source, 'css'), '.a { background: url(//cdn.example.test/x.png); } // not a CSS comment\n');
+});
+
+test('.scss and .less files get their own profiles and .css keeps CSS', () => {
+  assert.equal(detectLanguageByFilename('styles/theme.scss'), 'scss');
+  assert.equal(detectLanguageByFilename('styles/theme.LESS'), 'less');
+  assert.equal(detectLanguageByFilename('styles/site.css'), 'css');
+});
