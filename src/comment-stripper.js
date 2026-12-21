@@ -325,7 +325,7 @@ function consumeCssUrl(source, start) {
 // A `//` right after a URL scheme, as in `--logo: https://example.test/a.svg`, is part of
 // a URL value rather than a SCSS or Less line comment. A name that starts a declaration,
 // such as `color:` after `{` or `;`, or a `$`/`@` variable, is not a scheme.
-function followsUrlScheme(source, index, truncated = false, mapKeys = false) {
+function followsUrlScheme(source, index, truncated = false, context = null) {
   let k = index - 1;
   if (source[k] !== ':') return false;
   let wordStart = k;
@@ -336,16 +336,19 @@ function followsUrlScheme(source, index, truncated = false, mapKeys = false) {
   if (k >= 0 && /[\w$@\\-]/.test(source[k])) return false;
   while (k >= 0 && cssWhitespace.test(source[k])) k -= 1;
   if (k < 0) return truncated ? null : false;
-  // In SCSS, a word after `(` or `,` and before `:` is a map key, as in `(primary:// note`.
-  if (mapKeys && (source[k] === '(' || source[k] === ',')) return false;
+  // A comma only introduces another map key inside parentheses. Use the
+  // tracked prelude so braces in @media @{type} don't end the statement.
+  if (context?.mapKeys && context.parens && (source[k] === '(' || source[k] === ',')) return false;
+  if (source[k] === '(' && /^\s*@(media|supports|container)\b/i.test(context?.prelude || '')) return false;
   return !['{', '}', ';'].includes(source[k]);
 }
 // Runs followsUrlScheme on the output already written, reading further back only while
 // the answer depends on earlier text, as after a long run of spaces.
-function outputFollowsUrlScheme(output, mapKeys) {
+function outputFollowsUrlScheme(output, state) {
+  trackCssContext(output, state);
   for (let length = 200; ; length *= 4) {
     const tail = outputTail(output, length);
-    const result = followsUrlScheme(tail, tail.length, tail.length >= length, mapKeys);
+    const result = followsUrlScheme(tail, tail.length, tail.length >= length, state);
     if (result !== null) return result;
   }
 }
@@ -488,13 +491,18 @@ const ruleListAtRules = { SCSS: /^@(?:media|supports)\b/i };
 // `state` carries the open blocks between calls, so each chunk is read once, and skips the
 // chunks listed in `state.opaque`. `state.quotes` lists the profile's string delimiters, so
 // braces in strings, escapes and Less backtick JavaScript are not counted.
-function insideBlock(output, state) {
-  if (output.length < state.chunk) Object.assign(state, { chunk: 0, blocks: [], declarationBlocks: 0, prelude: '', quote: '', escape: false, opaque: new Set(), interpolation: 0 });
+function trackCssContext(output, state) {
+  if (output.length < state.chunk) Object.assign(state, { chunk: 0, blocks: [], declarationBlocks: 0, parens: 0, prelude: '', quote: '', escape: false, opaque: new Set(), interpolation: 0 });
   for (; state.chunk < output.length; state.chunk += 1) {
     // An unquoted url(...) is written as one chunk; braces inside it are part of the URL.
     if (state.opaque.has(state.chunk)) { state.afterInterpolation = false; continue; }
     for (const char of output[state.chunk]) {
       state.afterInterpolation = false;
+      if (!state.escape && !state.quote && !state.interpolation) {
+        if (char === '(') state.parens += 1;
+        else if (char === ')' && state.parens > 0) state.parens -= 1;
+        else if (char === ';') state.parens = 0;
+      }
       // An escaped selector character cannot introduce interpolation.
       if (state.escape) { state.escape = false; state.prelude += 'x'; }
       else if (char === '\\') { state.escape = true; state.prelude += char; }
@@ -1054,7 +1062,7 @@ export function stripComments(code,language='generic'){
   let arithmeticDepth = 0;
   let mysqlDollars = false;
   let customValueEnd = -1;
-  const blockState = { chunk: 0, blocks: [], declarationBlocks: 0, interpolation: 0, prelude: "", quote: "", escape: false, opaque: new Set(), quotes: profile.strings || [], ruleList: ruleListAtRules[profile.name] || null };
+  const blockState = { chunk: 0, blocks: [], declarationBlocks: 0, interpolation: 0, parens: 0, mapKeys: profile.mapKeys, prelude: "", quote: "", escape: false, opaque: new Set(), quotes: profile.strings || [], ruleList: ruleListAtRules[profile.name] || null };
   const tripleStrings=profile.triple?['"""',"'''"]:[];let i=0;
   while(i<code.length){
     if (profile === profiles.dotenv && code[i] === '=') {
@@ -1242,13 +1250,20 @@ export function stripComments(code,language='generic'){
     }
     if(profile.regex&&code[i]==='/'&&code[i+1]!=='/'&&code[i+1]!=='*'&&looksLikeRegexStart(code,i)){const end=consumeRegex(code,i);output.push(code.slice(i,end));i=end;continue;}
     if(profile.cssUrls&&(code[i]==='u'||code[i]==='U')){const end=consumeCssUrl(code,i);if(end>i){blockState.opaque.add(output.length);output.push(code.slice(i,end));i=end;continue;}}
-    if(profile.cssUrls&&code.startsWith('--',i)&&i>=customValueEnd&&insideBlock(output,blockState)){const end=customPropertyValueEnd(code,i,lastSignificant(output),profile);if(end>i)customValueEnd=end;}
-    if(profile.cssUrls&&i<customValueEnd&&code.startsWith('//',i)){output.push('//');i+=2;continue;}
-    if (profile.cssUrls && code.startsWith('//', i) && code[i - 1] === ':' && outputFollowsUrlScheme(output, profile.mapKeys)) {
+    if (profile.cssUrls && code.startsWith('--', i) && i >= customValueEnd && trackCssContext(output, blockState)) {
+      const end = customPropertyValueEnd(code, i, lastSignificant(output), profile);
+      if (end > i) customValueEnd = end;
+    }
+    if (profile.cssUrls && code.startsWith('//', i) && code[i - 1] === ':' && outputFollowsUrlScheme(output, blockState)) {
       const end = bareUrlEnd(code, i);
       blockState.opaque.add(output.length);
       output.push(code.slice(i, end));
       i = end;
+      continue;
+    }
+    if (profile.cssUrls && i < customValueEnd && code.startsWith('//', i)) {
+      output.push('//');
+      i += 2;
       continue;
     }
     let matched=false;

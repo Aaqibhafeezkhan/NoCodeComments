@@ -35,6 +35,16 @@ test('less: mixins named url can take arguments after a comment', () => {
 });
 
 for (const language of ['scss', 'less']) {
+  test(`${language}: strips comments in media conditions`, () => {
+    const input = '@media screen and (min-width:// remove\n 600px) { a { color: red; } }';
+    assert.equal(stripComments(input, language), input.replace('// remove', ''));
+  });
+
+  test(`${language}: an apostrophe in a URL cannot hide a block comment`, () => {
+    const input = "a { --x: https://host/o'brien /* drop */ 'text'; }";
+    assert.equal(stripComments(input, language), input.replace('/* drop */', ''));
+  });
+
   test(`${language}: a space terminating a hex escape belongs to the URL`, () => {
     const rule = 'a { background: url(\\61 b.png); color:red; } ';
     assert.equal(stripComments(rule + '// drop', language), rule);
@@ -328,6 +338,16 @@ test('scss: a string may nest the same quote inside interpolation', () => {
 test('scss: map keys before // are not URL schemes', () => {
   const source = '$theme: (primary:// remove\n red, secondary://remove\n blue);';
   assert.equal(stripComments(source, 'scss'), '$theme: (primary:\n red, secondary:\n blue);');
+});
+
+test('scss: a list separator outside a map can introduce another bare URL', () => {
+  const list = '$urls: https://a, https://b; ';
+  assert.equal(stripComments(list + '// drop', 'scss'), list);
+});
+
+test('less: a media condition after interpolation can contain a comment', () => {
+  const source = '@media @{type} and (min-width:// remove\n 600px) {}';
+  assert.equal(stripComments(source, 'less'), source.replace('// remove', ''));
 });
 
 test('less: a custom property value skips backtick JavaScript', () => {
