@@ -294,16 +294,14 @@ function consumeCssUrl(source, start) {
   let i = open;
   while (cssWhitespace.test(source[i] || '')) i += 1;
   if (source[i] === '"' || source[i] === "'") return start;
-  // Preprocessor functions such as `url(asset("a)//b"))` may nest parentheses and strings.
-  let depth = 0;
+  // An unescaped opening parenthesis starts a preprocessor expression.
+  // Let the ordinary scanner handle its comments, strings and nested URLs.
   while (i < source.length) {
     if (source.startsWith('#{', i) || source.startsWith('@{', i)) i = interpolationEnd(source, i + 1);
     else if (source[i] === '\\') i += 2;
     else if (source[i] === '"' || source[i] === "'") i = consumeInterpolatedString(source, i, source[i]);
-    else if (source[i] === '(') { depth += 1; i += 1; }
-    else if (source[i] === ')' && depth > 0) { depth -= 1; i += 1; }
+    else if (source[i] === '(') return start;
     else if (source[i] === ')') return i + 1;
-    else if (cssWhitespace.test(source[i]) && depth > 0) i += 1;
     else if (cssWhitespace.test(source[i])) {
       let next = i;
       while (cssWhitespace.test(source[next] || '')) next += 1;
@@ -366,6 +364,7 @@ function scanNested(source, i, stack) {
       else { if (char === top.quote) stack.pop(); i += 1; }
     } else if (char === '"' || char === "'") { stack.push({ quote: char }); i += 1; }
     else if (source.startsWith('/*', i)) i = consumeBlockComment(source, i, '/*', '*/');
+    else if (source.startsWith('//', i)) i = lineEnd(source, i);
     else {
       if (char === '{') top.depth += 1;
       else if (char === '}' && --top.depth === 0) stack.pop();

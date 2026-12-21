@@ -289,6 +289,18 @@ test('scss: keeps url() with a nested function and quoted argument', () => {
   assert.equal(stripComments(kept + '// drop', 'scss'), kept);
 });
 
+test('scss: a brace in a line comment cannot terminate a string interpolation', () => {
+  const kept = 'a { content: "#{1 // }\n + f("//keep")}"; } ';
+  assert.equal(stripComments(kept + '// drop', 'scss'), kept);
+});
+
+test('scss: nested expressions in url() can contain comments and strings', () => {
+  const input = 'a { background: url(asset($x, /* remove */ "//keep")); } // drop';
+  assert.equal(stripComments(input, 'scss'), 'a { background: url(asset($x,  "//keep")); } ');
+  const literal = 'a { background: url(https://example.test/*literal*/b.png); } ';
+  assert.equal(stripComments(literal + '// drop', 'scss'), literal);
+});
+
 test('scss: deeply nested interpolation in a string does not overflow', () => {
   const deep = 'a { content: ' + '"#{'.repeat(8000) + '1' + '}"'.repeat(8000) + '; }';
   assert.equal(stripComments(deep + ' // drop', 'scss'), deep + ' ');
