@@ -390,6 +390,15 @@ test('scss: a list separator outside a map can introduce another bare URL', () =
   }
 });
 
+test('scss: a following statement cannot change a completed web URL list', () => {
+  for (const next of ['.foo {}', '.a, .b { color: red; }', '@include theme(red);', '@include theme(rgb(1,2,3));', '$x: fn(1, 2);']) {
+    for (const url of ['https://cdn.test/a', 's3://bucket', 'custom://host']) {
+      const text = '$urls: (' + url + ');\n' + next;
+      assert.equal(stripComments(text, 'scss'), text);
+    }
+  }
+});
+
 test('less: a media condition after interpolation can contain a comment', () => {
   const source = '@media @{type} and (min-width:// remove\n 600px) {}';
   assert.equal(stripComments(source, 'less'), source.replace('// remove', ''));

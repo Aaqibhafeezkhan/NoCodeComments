@@ -352,6 +352,23 @@ function followsUrlScheme(source, index, truncated = false, context = null, hasA
   if (source[k] === '(' && /^\s*@(media|supports|container)\b/i.test(context?.prelude || '')) return false;
   return !['{', '}', ';'].includes(source[k]);
 }
+// A map value can itself be a function. Only a comma or closing parenthesis
+// outside its arguments can finish the entry on this line.
+function endsMapEntry(line) {
+  // Commas in a selector list introduce another selector, not a map entry.
+  if (/^[^;{}]*\{/.test(line)) return false;
+  let depth = 0;
+  for (let i = 0; i < line.length; i += 1) {
+    const c = line[i];
+    if (c === '"' || c === "'") i = consumeString(line, i, c) - 1;
+    else if (c === '\\') i = cssEscapeEnd(line, i) - 1;
+    else if (c === '(') depth += 1;
+    else if (depth && c === ')') depth -= 1;
+    else if (!depth && (c === ')' || c === ',')) return true;
+    else if (!depth && /[;:{}]/.test(c)) return false;
+  }
+  return false;
+}
 // Runs followsUrlScheme on the output already written, reading further back only while
 // the answer depends on earlier text, as after a long run of spaces.
 function outputFollowsUrlScheme(output, state, source, start) {
@@ -369,16 +386,15 @@ function outputFollowsUrlScheme(output, state, source, start) {
       while (i < source.length && cssWhitespace.test(source[i])) i += 1;
       const next = source.slice(i, lineEnd(source, i));
       const anotherUrl = source[last] === ',' && /^[a-z][a-z\d+.-]*:\/\//i.test(next);
-      const mapValue = /^[^:;{}]+[,)]/.test(next);
-      const closedList = !mapValue && /\)\s*(?:![\w-]+\s*)?;/.test(source.slice(start, state.addressLineEnd));
-      state.addressLine = i === source.length || /[,);]/.test(source[i]) || anotherUrl || closedList;
+      state.closedList = /\)\s*(?:![\w-]+\s*)?;/.test(source.slice(start, state.addressLineEnd));
+      state.addressLine = i === source.length || /[,);]/.test(source[i]) || anotherUrl || (state.closedList && !endsMapEntry(next));
     }
     // A bare web URL may have a single-label host. In an ambiguous mixed
     // list prefer to keep the URL, including its trailing separator.
     const web = /\b(?:https?|wss?|s?ftp|file):$/i.test(outputTail(output, 12));
     const item = source.slice(start, state.addressLineEnd);
-    hasAddress = state.addressLine || (web && /^[^\s,);]+,\s*$/.test(item))
-      || /^[^\s,);./]*[./][^\s,);]*,\s*$/.test(item);
+    const address = web || /^[^\s,);./]*[./]/.test(item);
+    hasAddress = state.addressLine || (address && (state.closedList || /^[^\s,);]+,\s*$/.test(item)));
   }
   for (let length = 200; ; length *= 4) {
     const tail = outputTail(output, length);
