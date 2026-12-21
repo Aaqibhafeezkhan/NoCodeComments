@@ -261,7 +261,7 @@ function consumeRustLifetime(source, start) {
 }
 
 function consumeBlockComment(source,start,opening,closing,nested=false){let i=start+opening.length;let depth=1;while(i<source.length){if(nested&&source.startsWith(opening,i)){depth+=1;i+=opening.length;continue;}if(source.startsWith(closing,i)){depth-=1;i+=closing.length;if(depth===0)return i;continue;}i+=1;}return source.length;}
-function appendLineBreaks(source,start,end,output){const removed=source.slice(start,end);const breaks=removed.match(/\r\n|\r|\n/g);if(breaks)output.push(breaks.join(''));}
+function appendLineBreaks(source,start,end,output,unicode=false){const removed=source.slice(start,end);const pattern=unicode?/\r\n|\r|\n|\u2028|\u2029/g:/\r\n|\r|\n/g;const breaks=removed.match(pattern);if(breaks)output.push(breaks.join(''));}
 function matchesLineMarker(source,index,markers){for(const marker of markers.slice().sort((a,b)=>b.length-a.length))if(source.startsWith(marker,index))return marker;return'';}
 function consumeRegex(source, start, requireClose = false) {
   let i = start + 1;
@@ -777,6 +777,7 @@ function consumeYamlBlockScalar(source, start) {
 export function stripComments(code,language='generic'){
   if(typeof code!=='string'||code.length===0)return code;
   const profile=resolveLanguage(language),output=[];
+  const lineTerminator=profile.unicodeLineTerminators?/[\r\n\u2028\u2029]/:/[\r\n]/;
   const shellHeredocs = profile === profiles.shell ? [] : null;
   let arithmeticDepth = 0;
   let mysqlDollars = false;
@@ -940,11 +941,11 @@ export function stripComments(code,language='generic'){
     let matched=false;
     for(const [opening,closing] of profile.block.slice().sort((a,b)=>b[0].length-a[0].length)){
       if(!code.startsWith(opening,i))continue;
-      const end=consumeBlockComment(code,i,opening,closing,profile.nestedBlock===opening);appendLineBreaks(code,i,end,output);i=end;matched=true;break;
+      const end=consumeBlockComment(code,i,opening,closing,profile.nestedBlock===opening);appendLineBreaks(code,i,end,output,profile.unicodeLineTerminators);i=end;matched=true;break;
     }
     if(matched)continue;
     const lineMarker=matchesLineMarker(code,i,profile.line);
-    if(lineMarker){let end=i+lineMarker.length;while(end<code.length&&!/\r|\n/.test(code[end]))end+=1;i=end;continue;}
+    if(lineMarker){let end=i+lineMarker.length;while(end<code.length&&!lineTerminator.test(code[end]))end+=1;i=end;continue;}
     if(profile.keywordLine){const keyword=profile.keywordLine.find(item=>keywordCommentStart(code,i,item));if(keyword){let end=i+keyword.length;while(end<code.length&&!/\r|\n/.test(code[end]))end+=1;i=end;continue;}}
     output.push(code[i]);i+=1;
   }

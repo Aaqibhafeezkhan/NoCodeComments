@@ -1,6 +1,6 @@
 const profiles = {
-  javascript:{name:'JavaScript',templateLiterals:true,extensions:['js','jsx','mjs','cjs'],line:['//'],block:[['/*','*/']],strings:['"',"'",'`'],regex:true},
-  typescript:{name:'TypeScript',templateLiterals:true,extensions:['ts','tsx'],line:['//'],block:[['/*','*/']],strings:['"',"'",'`'],regex:true},
+  javascript:{name:'JavaScript',templateLiterals:true,unicodeLineTerminators:true,extensions:['js','jsx','mjs','cjs'],line:['//'],block:[['/*','*/']],strings:['"',"'",'`'],regex:true},
+  typescript:{name:'TypeScript',templateLiterals:true,unicodeLineTerminators:true,extensions:['ts','tsx'],line:['//'],block:[['/*','*/']],strings:['"',"'",'`'],regex:true},
   java:{name:'Java',javaTextBlocks:true,extensions:['java'],line:['//'],block:[['/*','*/']],strings:['"',"'"]},
   c:{name:'C',extensions:['c','h'],line:['//'],block:[['/*','*/']],strings:['"',"'"]},
   cpp:{name:'C++',cppRaw:true,extensions:['cc','cpp','cxx','hpp','hh','hxx'],line:['//'],block:[['/*','*/']],strings:['"',"'"]},
