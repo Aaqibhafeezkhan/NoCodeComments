@@ -138,6 +138,16 @@ test('scss: keeps a custom property with an interpolated name', () => {
   assert.equal(stripComments(source, 'scss'), 'a { --#{$name}: a // b; --x-#{$i}: c // d; color: red; } ');
 });
 
+test('scss: keeps a url() with an interpolated function call', () => {
+  const source = '.a { background: url(#{asset-path($name)}//icon.svg); color: red; } // drop';
+  assert.equal(stripComments(source, 'scss'), '.a { background: url(#{asset-path($name)}//icon.svg); color: red; } ');
+});
+
+test('less: keeps a url() with interpolation', () => {
+  const source = '.a { background: url(@{base}//icon.svg); color: red; } // drop';
+  assert.equal(stripComments(source, 'less'), '.a { background: url(@{base}//icon.svg); color: red; } ');
+});
+
 test('less: keeps a custom property with an interpolated name', () => {
   const source = 'a { --@{name}: a // b; --x-@{i}: c // d; color: red; } // drop';
   assert.equal(stripComments(source, 'less'), 'a { --@{name}: a // b; --x-@{i}: c // d; color: red; } ');

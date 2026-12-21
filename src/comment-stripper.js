@@ -276,7 +276,8 @@ function consumeCssUrl(source, start) {
   while (cssWhitespace.test(source[i] || '')) i += 1;
   if (source[i] === '"' || source[i] === "'") return start;
   while (i < source.length) {
-    if (source[i] === '\\') i += 2;
+    if (source.startsWith('#{', i) || source.startsWith('@{', i)) i = interpolationEnd(source, i + 1);
+    else if (source[i] === '\\') i += 2;
     else if (source[i] === ')') return i + 1;
     else if (cssWhitespace.test(source[i])) {
       let next = i;
