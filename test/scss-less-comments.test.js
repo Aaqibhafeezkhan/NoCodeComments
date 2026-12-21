@@ -37,6 +37,13 @@ test('scss: strip expression comments inside URLs but keep literal slashes', () 
   assert.equal(stripComments(rule + '// drop', 'scss'), rule.replace('/* remove */', ''));
 });
 
+test('scss: a variable used as a URL argument can have a comment', () => {
+  const rule = '$asset: "image.png"; a{background:url($asset/*remove*/)}';
+  assert.equal(stripComments(rule, 'scss'), rule.replace('/*remove*/', ''));
+  const nested = 'a { --x: #{url($asset/*remove*/)}; }';
+  assert.equal(stripComments(nested, 'scss'), nested.replace('/*remove*/', ''));
+});
+
 test('scss: a spaced URL expression leaves following comments and strings to the scanner', () => {
   const rule = 'a { background: url($base + "/x"); ';
   const continued = 'content: "one\\\n//two"; } ';
@@ -374,6 +381,14 @@ test('scss: map keys before // are not URL schemes', () => {
   }
   const urls = '$urls: (https://a,\n https://b\n);';
   assert.equal(stripComments(urls, 'scss'), urls);
+  for (const multiple of [
+    '$items: (https://a, https://b,\n 42);',
+    '$items: (https://a, 42,\n 43);',
+    '$items: (s3://bucket, 42,\n 43);',
+    '$items: (custom://host, 42,\n 43);',
+  ]) {
+    assert.equal(stripComments(multiple, 'scss'), multiple);
+  }
   for (const address of ['cdn.test/a', 'localhost']) {
     const mixed = '$items: (https://' + address + ',\n 42);';
     assert.equal(stripComments(mixed, 'scss'), mixed);

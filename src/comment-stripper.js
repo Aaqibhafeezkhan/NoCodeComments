@@ -301,6 +301,8 @@ function consumeCssUrl(source, start, profile, onComment) {
   let i = open;
   while (cssWhitespace.test(source[i] || '')) i += 1;
   if (source[i] === '"' || source[i] === "'") return start;
+  // Sass evaluates a variable argument as an expression, including comments.
+  if (profile.interpolatedStrings && source[i] === '$') return start;
   // A paired backtick argument is JavaScript in Less. In Sass it is URL text.
   if (source[i] === '`' && profile.strings.includes('`')) {
     const close = source.indexOf('`', i + 1);
@@ -385,16 +387,18 @@ function outputFollowsUrlScheme(output, state, source, start) {
       while (last >= start && cssWhitespace.test(source[last])) last -= 1;
       while (i < source.length && cssWhitespace.test(source[i])) i += 1;
       const next = source.slice(i, lineEnd(source, i));
-      const anotherUrl = source[last] === ',' && /^[a-z][a-z\d+.-]*:\/\//i.test(next);
+      state.continuedList = source[last] === ',';
+      const anotherUrl = state.continuedList && /^[a-z][a-z\d+.-]*:\/\//i.test(next);
       state.closedList = /\)\s*(?:![\w-]+\s*)?;/.test(source.slice(start, state.addressLineEnd));
       state.addressLine = i === source.length || /[,);]/.test(source[i]) || anotherUrl || (state.closedList && !endsMapEntry(next));
     }
     // A bare web URL may have a single-label host. In an ambiguous mixed
     // list prefer to keep the URL, including its trailing separator.
-    const web = /\b(?:https?|wss?|s?ftp|file):$/i.test(outputTail(output, 12));
+    const web = /\b(?:https?|wss?|s?ftp|file|s3):$/i.test(outputTail(output, 12));
     const item = source.slice(start, state.addressLineEnd);
     const address = web || /^[^\s,);./]*[./]/.test(item);
-    hasAddress = state.addressLine || (address && (state.closedList || /^[^\s,);]+,\s*$/.test(item)));
+    const anotherItem = /^[^\s,);]+,\s*(?:[a-z][a-z\d+.-]*:\/\/|[^\s,);]+,)/i.test(item);
+    hasAddress = state.addressLine || anotherItem || (address && (state.closedList || state.continuedList));
   }
   for (let length = 200; ; length *= 4) {
     const tail = outputTail(output, length);
@@ -434,7 +438,7 @@ function scanNested(source, i, stack, onComment) {
     const expression = !top.quote && top.parens !== 1;
     const open = expression && (char === 'u' || char === 'U' || char === '\\')
       ? urlNameEnd(source, i) : -1;
-    if (open > i) { stack.push({ parens: 1 }); i = open; }
+    if (open > i && !/^\s*\$/.test(source.slice(open))) { stack.push({ parens: 1 }); i = open; }
     else if (char === '\\') i = cssEscapeEnd(source, i);
     else if (top.quote) {
       if (source.startsWith('#{', i)) { stack.push({ depth: 1 }); i += 2; }
