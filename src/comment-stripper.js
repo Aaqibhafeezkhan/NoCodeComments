@@ -275,9 +275,14 @@ function consumeCssUrl(source, start) {
   let i = start + 4;
   while (cssWhitespace.test(source[i] || '')) i += 1;
   if (source[i] === '"' || source[i] === "'") return start;
+  // Preprocessor functions such as `url(asset("a)//b"))` may nest parentheses and strings.
+  let depth = 0;
   while (i < source.length) {
     if (source.startsWith('#{', i) || source.startsWith('@{', i)) i = interpolationEnd(source, i + 1);
     else if (source[i] === '\\') i += 2;
+    else if (source[i] === '"' || source[i] === "'") i = consumeInterpolatedString(source, i, source[i]);
+    else if (source[i] === '(') { depth += 1; i += 1; }
+    else if (source[i] === ')' && depth > 0) { depth -= 1; i += 1; }
     else if (source[i] === ')') return i + 1;
     else if (cssWhitespace.test(source[i])) {
       let next = i;
@@ -324,34 +329,36 @@ function bareUrlEnd(source, start) {
   }
   return Math.min(i, source.length);
 }
-// Returns the end of a SCSS string at `start`, reading `#{...}` inside it whole, so
-// `"#{"//"}"` with the same quote nested in the interpolation is one string.
-function consumeInterpolatedString(source, start, delimiter) {
-  let i = start + 1;
+// Scans nested SCSS and Less interpolation and the strings inside it from `i` until
+// `stack` empties, and returns the index after that. Each entry is an open interpolation
+// ({ depth }) or string ({ quote }). The stack is explicit, so deep nesting cannot overflow.
+function scanNested(source, i, stack) {
   while (i < source.length) {
-    if (source[i] === '\\') i += 2;
-    else if (source.startsWith('#{', i)) i = interpolationEnd(source, i + 1);
-    else if (source[i] === delimiter) return i + 1;
-    else i += 1;
+    const top = stack[stack.length - 1];
+    const char = source[i];
+    if (char === '\\') i += 2;
+    else if (top.quote) {
+      if (source.startsWith('#{', i)) { stack.push({ depth: 1 }); i += 2; }
+      else { if (char === top.quote) stack.pop(); i += 1; }
+    } else if (char === '"' || char === "'") { stack.push({ quote: char }); i += 1; }
+    else if (source.startsWith('/*', i)) i = consumeBlockComment(source, i, '/*', '*/');
+    else {
+      if (char === '{') top.depth += 1;
+      else if (char === '}' && --top.depth === 0) stack.pop();
+      i += 1;
+    }
+    if (stack.length === 0) return i;
   }
   return source.length;
 }
+// Returns the end of a SCSS string at `start`, reading `#{...}` inside it whole, so
+// `"#{"//"}"` with the same quote nested in the interpolation is one string.
+function consumeInterpolatedString(source, start, delimiter) {
+  return scanNested(source, start + 1, [{ quote: delimiter }]);
+}
 // Returns the index after the `}` that closes the interpolation whose `{` is at `start`.
 function interpolationEnd(source, start) {
-  let depth = 0;
-  let i = start;
-  while (i < source.length) {
-    const char = source[i];
-    if (char === '"' || char === "'") i = consumeInterpolatedString(source, i, char);
-    else if (char === '\\') i += 2;
-    else if (source.startsWith('/*', i)) i = consumeBlockComment(source, i, '/*', '*/');
-    else {
-      if (char === '{') depth += 1;
-      else if (char === '}' && --depth === 0) return i + 1;
-      i += 1;
-    }
-  }
-  return source.length;
+  return scanNested(source, start, [{ depth: 0 }]);
 }
 // True when the `}` at `index` closes a `#{...}` or `@{...}` interpolation.
 function closesInterpolation(source, index) {
@@ -1134,6 +1141,12 @@ export function stripComments(code,language='generic'){
     }
     if (profile.templateLiterals && code[i] === '`') {
       i = stripTemplateLiteral(code, i, output);
+      continue;
+    }
+    // A CSS escape such as `.foo\\"` is text, so the escaped quote does not start a string.
+    if (profile.cssUrls && code[i] === '\\') {
+      output.push(code.slice(i, i + 2));
+      i += 2;
       continue;
     }
     // Inside a custom property value, a quote that does not close before the value ends is text.

@@ -93,6 +93,11 @@ for (const language of ['scss', 'less']) {
     assert.equal(stripComments(rule.repeat(50), language), '--widget:hover { color: red; } \n'.repeat(50));
   });
 
+  test(`${language}: an escaped quote outside a string is text`, () => {
+    const kept = '.foo\\" { content: "//keep"; } ';
+    assert.equal(stripComments(kept + '// drop', language), kept);
+  });
+
   test(`${language}: a top-level selector starting with -- is not a custom property`, () => {
     const source = '--widget:hover { color: red; } // remove\n.b { --x: a // b; color: blue; } // remove';
     assert.equal(stripComments(source, language), '--widget:hover { color: red; } \n.b { --x: a // b; color: blue; } ');
@@ -233,6 +238,16 @@ test('scss: map keys before // are not URL schemes', () => {
 test('less: a custom property value skips backtick JavaScript', () => {
   const kept = 'a { --x: `1; 2 }` a // b; color: red; } ';
   assert.equal(stripComments(kept + '// drop', 'less'), kept);
+});
+
+test('scss: keeps url() with a nested function and quoted argument', () => {
+  const kept = 'a { background: url(asset("a)//b")); color:red; } ';
+  assert.equal(stripComments(kept + '// drop', 'scss'), kept);
+});
+
+test('scss: deeply nested interpolation in a string does not overflow', () => {
+  const deep = 'a { content: ' + '"#{'.repeat(8000) + '1' + '}"'.repeat(8000) + '; }';
+  assert.equal(stripComments(deep + ' // drop', 'scss'), deep + ' ');
 });
 
 test('less: braces inside backtick JavaScript do not change the rule', () => {
