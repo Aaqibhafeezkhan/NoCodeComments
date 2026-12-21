@@ -270,9 +270,28 @@ function lineEnd(source, index) {
 // CSS allows whitespace, including line breaks, around the URL inside the parentheses.
 // A quoted URL is left to the string handling. A malformed token keeps the rest of the
 // line on which it stops, so a value that may not be a comment is never removed.
+// Returns the index after `url(` at `start`, where any of the three letters may be a CSS
+// escape such as `u\72l(` or `\75rl(`, or -1 when no `url(` starts there.
+function urlNameEnd(source, start) {
+  let i = start;
+  for (const letter of 'url') {
+    if (source[i] === '\\') {
+      const hex = /^[\da-f]{1,6}/i.exec(source.slice(i + 1, i + 7));
+      const code = hex ? parseInt(hex[0], 16) : (source.charCodeAt(i + 1) || 0);
+      if (String.fromCodePoint(code > 0x10ffff ? 0xfffd : code).toLowerCase() !== letter) return -1;
+      i += 1 + (hex ? hex[0].length : 1);
+      if (hex && source.startsWith('\r\n', i)) i += 2;
+      else if (hex && cssWhitespace.test(source[i] || '')) i += 1;
+    } else if ((source[i] || '').toLowerCase() === letter) i += 1;
+    else return -1;
+  }
+  return source[i] === '(' ? i + 1 : -1;
+}
 function consumeCssUrl(source, start) {
-  if (source.slice(start, start + 4).toLowerCase() !== 'url(' || /[\w-]/.test(source[start - 1] || '')) return start;
-  let i = start + 4;
+  const open = urlNameEnd(source, start);
+  // A Less mixin such as .url(...) or #url(...) has ordinary arguments.
+  if (open < 0 || /[\w.#$@-]/.test(source[start - 1] || '')) return start;
+  let i = open;
   while (cssWhitespace.test(source[i] || '')) i += 1;
   if (source[i] === '"' || source[i] === "'") return start;
   // Preprocessor functions such as `url(asset("a)//b"))` may nest parentheses and strings.
@@ -324,7 +343,11 @@ function outputFollowsUrlScheme(output, mapKeys) {
 // reading `#{...}` and `@{...}` interpolation inside it whole.
 function bareUrlEnd(source, start) {
   let i = start + 2;
-  while (i < source.length && !cssWhitespace.test(source[i]) && !';})"\''.includes(source[i]) && !source.startsWith('/*', i)) {
+  let depth = 0;
+  while (i < source.length && !cssWhitespace.test(source[i]) && !';}"'.includes(source[i]) && !source.startsWith('/*', i)) {
+    if (source[i] === ')' && depth === 0) break;
+    if (source[i] === '(') depth += 1;
+    if (source[i] === ')') depth -= 1;
     if (source.startsWith('#{', i) || source.startsWith('@{', i)) i = interpolationEnd(source, i + 1);
     else i += source[i] === '\\' ? 2 : 1;
   }
@@ -420,7 +443,7 @@ function customPropertyValueEnd(source, start, previous, profile) {
       if (close < 0) return lineEnd(source, i);
       i = close + 1;
     } else if (source.startsWith('/*', i)) i = consumeBlockComment(source, i, '/*', '*/');
-    else if ((char === 'u' || char === 'U') && consumeCssUrl(source, i) > i) i = consumeCssUrl(source, i);
+    else if ((char === 'u' || char === 'U' || char === '\\') && consumeCssUrl(source, i) > i) i = consumeCssUrl(source, i);
     else if (char === '\\') i += 2;
     else if (char === '(' || char === '[' || char === '{') { depth += 1; i += 1; }
     else if ((char === ')' || char === ']' || char === '}') && depth > 0) { depth -= 1; i += 1; }
@@ -436,9 +459,9 @@ function outputTail(output, length = 200) {
   return tail;
 }
 // Compiler output decides which blocks hold declarations. Dart Sass parses `--x:hover {`
-// directly inside a top-level @media or @supports as a nested rule, while Less parses it as
+// inside @media or @supports blocks with no enclosing style rule as a nested rule, while Less parses it as
 // a custom property there; both treat @layer, @scope and @document blocks as declaration
-// blocks. So only SCSS @media and @supports at the top level hold rules instead.
+// blocks. So only SCSS @media and @supports outside any declaration block hold rules.
 const ruleListAtRules = { SCSS: /^@(?:media|supports)\b/i };
 // True when the output already written is inside a block that holds declarations: a style
 // rule, or any block nested in one. At the top level, `--widget:hover {` is a selector.
@@ -451,7 +474,8 @@ function insideBlock(output, state) {
     // An unquoted url(...) is written as one chunk; braces inside it are part of the URL.
     if (state.opaque.has(state.chunk)) continue;
     for (const char of output[state.chunk]) {
-      if (state.escape) { state.escape = false; state.prelude += char; }
+      // An escaped selector character cannot introduce interpolation.
+      if (state.escape) { state.escape = false; state.prelude += 'x'; }
       else if (char === '\\') { state.escape = true; state.prelude += char; }
       else if (state.quote) {
         if (char === state.quote || (char === '\n' && state.quote !== '`')) state.quote = '';
@@ -466,7 +490,7 @@ function insideBlock(output, state) {
         state.interpolation -= 1;
         state.prelude += char;
       } else if (char === '{') {
-        const holdsDeclarations = state.blocks.length > 0 || !(state.ruleList && state.ruleList.test(state.prelude.trim()));
+        const holdsDeclarations = state.declarationBlocks > 0 || !(state.ruleList && state.ruleList.test(state.prelude.trim()));
         state.blocks.push(holdsDeclarations);
         if (holdsDeclarations) state.declarationBlocks += 1;
         state.prelude = '';
@@ -1156,6 +1180,13 @@ export function stripComments(code,language='generic'){
     }
     // A CSS escape such as `.foo\\"` is text, so the escaped quote does not start a string.
     if (profile.cssUrls && code[i] === '\\') {
+      const urlEnd = consumeCssUrl(code, i);
+      if (urlEnd > i) {
+        blockState.opaque.add(output.length);
+        output.push(code.slice(i, urlEnd));
+        i = urlEnd;
+        continue;
+      }
       output.push(code.slice(i, i + 2));
       i += 2;
       continue;

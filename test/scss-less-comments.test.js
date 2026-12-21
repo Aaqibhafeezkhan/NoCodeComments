@@ -3,7 +3,31 @@ import assert from 'node:assert/strict';
 import { stripComments } from '../src/comment-stripper.js';
 import { detectLanguageByFilename } from '../src/languages.js';
 
+test('less: mixins named url can take arguments after a comment', () => {
+  for (const name of ['.url', '#url']) {
+    const input = name + '(// remove\n red); background: url(//cdn.test/img);';
+    assert.equal(stripComments(input, 'less'), input.replace('// remove', ''));
+  }
+});
+
 for (const language of ['scss', 'less']) {
+  test(`${language}: apostrophes in a bare URL do not open a string`, () => {
+    const declaration = (language === 'scss' ? '$cdn' : '@cdn') + ": https://example.test/o'brien/a//b; ";
+    assert.equal(stripComments(declaration + '// drop\n.a{}', language), declaration + '\n.a{}');
+  });
+
+  test(`${language}: an escaped hash or at-sign next to a rule does not start interpolation`, () => {
+    for (const selector of ['.foo\\#', '.foo\\@']) {
+      const rule = selector + '{--x:a // b;color:red;} ';
+      assert.equal(stripComments(rule + '// drop', language), rule);
+    }
+  });
+
+  test(`${language}: balanced parentheses belong to a bare URL`, () => {
+    const declaration = (language === 'scss' ? '$cdn' : '@cdn') + ': https://example.test/a(b)//c; ';
+    assert.equal(stripComments(declaration + '// drop', language), declaration);
+  });
+
   test(`${language}: strips line comments and keeps line breaks`, () => {
     const source = '// header\n$color: red; // trailing\r\n.a { color: $color; }';
     assert.equal(stripComments(source, language), '\n$color: red; \r\n.a { color: $color; }');
@@ -91,6 +115,14 @@ for (const language of ['scss', 'less']) {
   test(`${language}: many top-level -- selectors each lose their comment`, () => {
     const rule = '--widget:hover { color: red; } //drop\n';
     assert.equal(stripComments(rule.repeat(50), language), '--widget:hover { color: red; } \n'.repeat(50));
+  });
+
+  test(`${language}: url() with an escaped name is kept`, () => {
+    for (const name of ['u\\72l', '\\75rl', 'u\\000072l', 'ur\\6c ', 'U\\52L']) {
+      const kept = `a { background: ${name}(//cdn.example.test/a.png); color:red; } `;
+      assert.equal(stripComments(kept + '// drop', language), kept);
+    }
+    assert.equal(stripComments('a { b: \\72 x; } // drop', language), 'a { b: \\72 x; } ');
   });
 
   test(`${language}: an escaped quote outside a string is text`, () => {
@@ -206,6 +238,16 @@ test('less: keeps a custom property with an interpolated name', () => {
 test('scss: a -- selector directly inside a top-level @media or @supports is a selector', () => {
   const source = '@media screen { --widget:hover { color:red; // remove\n } }\n@supports (color:red) { --w:hover { color:red; // remove\n } }';
   assert.equal(stripComments(source, 'scss'), '@media screen { --widget:hover { color:red; \n } }\n@supports (color:red) { --w:hover { color:red; \n } }');
+});
+
+test('scss: nested @media and @supports with no enclosing rule hold rules', () => {
+  const source = '@media screen { @supports (display:grid) { --widget:hover { color:red; // remove\n } } }';
+  assert.equal(stripComments(source, 'scss'), '@media screen { @supports (display:grid) { --widget:hover { color:red; \n } } }');
+});
+
+test('less: nested @media and @supports keep a -- name as a custom property', () => {
+  const kept = '@media screen { @supports (display:grid) { --widget:hover { color:red; // kept\n } } } ';
+  assert.equal(stripComments(kept + '// drop', 'less'), kept);
 });
 
 test('less: a -- name directly inside a top-level @media is a custom property', () => {
