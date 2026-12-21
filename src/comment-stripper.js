@@ -1212,7 +1212,13 @@ export function stripComments(code,language='generic'){
     if(profile.cssUrls&&(code[i]==='u'||code[i]==='U')){const end=consumeCssUrl(code,i);if(end>i){blockState.opaque.add(output.length);output.push(code.slice(i,end));i=end;continue;}}
     if(profile.cssUrls&&code.startsWith('--',i)&&i>=customValueEnd&&insideBlock(output,blockState)){const end=customPropertyValueEnd(code,i,lastSignificant(output),profile);if(end>i)customValueEnd=end;}
     if(profile.cssUrls&&i<customValueEnd&&code.startsWith('//',i)){output.push('//');i+=2;continue;}
-    if(profile.cssUrls&&code.startsWith('//',i)&&code[i-1]===':'&&outputFollowsUrlScheme(output,profile.mapKeys)){const end=bareUrlEnd(code,i);output.push(code.slice(i,end));i=end;continue;}
+    if (profile.cssUrls && code.startsWith('//', i) && code[i - 1] === ':' && outputFollowsUrlScheme(output, profile.mapKeys)) {
+      const end = bareUrlEnd(code, i);
+      blockState.opaque.add(output.length);
+      output.push(code.slice(i, end));
+      i = end;
+      continue;
+    }
     let matched=false;
     for(const [opening,closing] of profile.block.slice().sort((a,b)=>b[0].length-a[0].length)){
       if(!code.startsWith(opening,i))continue;

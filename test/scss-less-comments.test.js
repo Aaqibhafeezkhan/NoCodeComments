@@ -13,7 +13,9 @@ test('less: mixins named url can take arguments after a comment', () => {
 for (const language of ['scss', 'less']) {
   test(`${language}: apostrophes in a bare URL do not open a string`, () => {
     const declaration = (language === 'scss' ? '$cdn' : '@cdn') + ": https://example.test/o'brien/a//b; ";
-    assert.equal(stripComments(declaration + '// drop\n.a{}', language), declaration + '\n.a{}');
+    const rule = '.a { --x: a // b; color:red; }';
+    assert.equal(stripComments(declaration + rule + ' // drop', language), declaration + rule + ' ');
+    assert.equal(stripComments(declaration + '// drop\n' + rule, language), declaration + '\n' + rule);
   });
 
   test(`${language}: an escaped hash or at-sign next to a rule does not start interpolation`, () => {
