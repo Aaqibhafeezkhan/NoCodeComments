@@ -300,7 +300,7 @@ function consumeCssUrl(source, start) {
   if (open < 0) return start;
   let i = open;
   while (cssWhitespace.test(source[i] || '')) i += 1;
-  if (source[i] === '"' || source[i] === "'") return start;
+  if (source[i] === '"' || source[i] === "'" || source[i] === '`') return start;
   // An unescaped opening parenthesis starts a preprocessor expression.
   // Let the ordinary scanner handle its comments, strings and nested URLs.
   let literalSlashes = false;
@@ -325,7 +325,7 @@ function consumeCssUrl(source, start) {
 // A `//` right after a URL scheme, as in `--logo: https://example.test/a.svg`, is part of
 // a URL value rather than a SCSS or Less line comment. A name that starts a declaration,
 // such as `color:` after `{` or `;`, or a `$`/`@` variable, is not a scheme.
-function followsUrlScheme(source, index, truncated = false, context = null) {
+function followsUrlScheme(source, index, truncated = false, context = null, hasAddress = true) {
   let k = index - 1;
   if (source[k] !== ':') return false;
   let wordStart = k;
@@ -338,17 +338,21 @@ function followsUrlScheme(source, index, truncated = false, context = null) {
   if (k < 0) return truncated ? null : false;
   // A comma only introduces another map key inside parentheses. Use the
   // tracked prelude so braces in @media @{type} don't end the statement.
-  if (context?.mapKeys && context.parens && (source[k] === '(' || source[k] === ',')) return false;
+  if (context?.mapKeys && context.parens && (source[k] === '(' || source[k] === ',')) {
+    // Parentheses can also hold a list of web URLs. Preserve those even in
+    // a snippet that has not yet been quoted for a Sass compiler.
+    return hasAddress && /^(?:https?|wss?|ftp|file)$/i.test(source.slice(wordStart, index - 1));
+  }
   if (source[k] === '(' && /^\s*@(media|supports|container)\b/i.test(context?.prelude || '')) return false;
   return !['{', '}', ';'].includes(source[k]);
 }
 // Runs followsUrlScheme on the output already written, reading further back only while
 // the answer depends on earlier text, as after a long run of spaces.
-function outputFollowsUrlScheme(output, state) {
+function outputFollowsUrlScheme(output, state, next) {
   trackCssContext(output, state);
   for (let length = 200; ; length *= 4) {
     const tail = outputTail(output, length);
-    const result = followsUrlScheme(tail, tail.length, tail.length >= length, state);
+    const result = followsUrlScheme(tail, tail.length, tail.length >= length, state, !!next && !cssWhitespace.test(next));
     if (result !== null) return result;
   }
 }
@@ -1254,7 +1258,7 @@ export function stripComments(code,language='generic'){
       const end = customPropertyValueEnd(code, i, lastSignificant(output), profile);
       if (end > i) customValueEnd = end;
     }
-    if (profile.cssUrls && code.startsWith('//', i) && code[i - 1] === ':' && outputFollowsUrlScheme(output, blockState)) {
+    if (profile.cssUrls && code.startsWith('//', i) && code[i - 1] === ':' && outputFollowsUrlScheme(output, blockState, code[i + 2])) {
       const end = bareUrlEnd(code, i);
       blockState.opaque.add(output.length);
       output.push(code.slice(i, end));

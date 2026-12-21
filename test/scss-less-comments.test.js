@@ -34,6 +34,13 @@ test('less: mixins named url can take arguments after a comment', () => {
   }
 });
 
+test('less: a URL argument in backticks cannot close the URL early', () => {
+  for (const expression of ['`"a)//b"`', '`f(x)//keep\n`']) {
+    const text = 'a { background: url(' + expression + '); color:red; } ';
+    assert.equal(stripComments(text + '// drop', 'less'), text);
+  }
+});
+
 for (const language of ['scss', 'less']) {
   test(`${language}: strips comments in media conditions`, () => {
     const input = '@media screen and (min-width:// remove\n 600px) { a { color: red; } }';
@@ -336,13 +343,15 @@ test('scss: a string may nest the same quote inside interpolation', () => {
 });
 
 test('scss: map keys before // are not URL schemes', () => {
+  assert.equal(stripComments('$map: (https:// remove\n red);', 'scss'), '$map: (https:\n red);');
   const source = '$theme: (primary:// remove\n red, secondary://remove\n blue);';
   assert.equal(stripComments(source, 'scss'), '$theme: (primary:\n red, secondary:\n blue);');
 });
 
 test('scss: a list separator outside a map can introduce another bare URL', () => {
-  const list = '$urls: https://a, https://b; ';
-  assert.equal(stripComments(list + '// drop', 'scss'), list);
+  for (const list of ['$urls: https://a, https://b; ', '$urls: (https://a, https://b); ']) {
+    assert.equal(stripComments(list + '// drop', 'scss'), list);
+  }
 });
 
 test('less: a media condition after interpolation can contain a comment', () => {
