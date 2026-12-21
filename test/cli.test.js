@@ -112,6 +112,43 @@ test('--check uses directory filters and gives errors precedence over changes',a
   assert.equal(command(args,root).status,3);
 }));
 
+test('--fail-on-empty fails directory checks with no eligible files',async()=>fixture(async root=>{
+  const src=join(root,'src');
+  await mkdir(src);
+  const args=['--check','--dir','src','--fail-on-empty'];
+  let result=command(args,root);
+  assert.equal(result.status,1,result.stderr);
+  assert.match(result.stderr,/no supported files matched/i);
+  assert.match(result.stderr,/Processed: 0/);
+  await writeFile(join(src,'notes.xyz'),'plain text\n');
+  result=command(args,root);
+  assert.equal(result.status,1,result.stderr);
+  await writeFile(join(src,'a.js'),'let n = 1;\n');
+  result=command([...args,'--exclude','a.js'],root);
+  assert.equal(result.status,1,result.stderr);
+  result=command(args,root);
+  assert.equal(result.status,0,result.stderr);
+  assert.match(result.stderr,/Processed: 1/);
+  // Default behavior is unchanged when the flag is omitted.
+  assert.equal(command(['--check','--dir','src','--exclude','a.js'],root).status,0);
+}));
+
+test('--fail-on-empty requires --check with --dir',async()=>fixture(async root=>{
+  await mkdir(join(root,'src'));
+  await writeFile(join(root,'a.js'),'let n = 1;\n');
+  for(const args of [
+    ['--fail-on-empty','a.js'],
+    ['--check','--fail-on-empty','a.js'],
+    ['--dir','src','--output-dir','out','--fail-on-empty'],
+    ['--fail-on-empty'],
+  ]) {
+    const result=command(args,root);
+    assert.equal(result.status,2,args.join(' '));
+    assert.match(result.stderr,/--fail-on-empty requires --check with --dir/);
+  }
+  assert.match(command(['--help'],root).stdout,/--fail-on-empty/);
+}));
+
 test('--check rejects conflicting modes without creating a backup',async()=>fixture(async root=>{
   await writeFile(join(root,'a.js'),'// keep\n');
   for(const flag of ['--in-place','--dry-run']) {
