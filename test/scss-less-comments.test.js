@@ -72,6 +72,13 @@ for (const language of ['scss', 'less']) {
     assert.equal(stripComments(source, language), expected);
   });
 
+  test(`${language}: a top-level selector starting with -- is not a custom property`, () => {
+    const source = '--widget:hover { color: red; } // remove\n.b { --x: a // b; color: blue; } // remove';
+    assert.equal(stripComments(source, language), '--widget:hover { color: red; } \n.b { --x: a // b; color: blue; } ');
+    const braces = '.a[title="}"] { --x: a // b; } // remove\n.\\{ { --y: c // d; } // remove\n--w:hover { } // remove';
+    assert.equal(stripComments(braces, language), '.a[title="}"] { --x: a // b; } \n.\\{ { --y: c // d; } \n--w:hover { } ');
+  });
+
   test(`${language}: a custom property right after a nested rule is still a declaration`, () => {
     const source = '.a{.b{}--x:a // b;color:red;} // drop';
     assert.equal(stripComments(source, language), '.a{.b{}--x:a // b;color:red;} ');
