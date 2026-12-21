@@ -77,9 +77,9 @@ for (const language of ['scss', 'less']) {
     assert.equal(stripComments(source, language), 'a{background:url(https://example.test/});--x:a // b;} \n--w:hover{} ');
   });
 
-  test(`${language}: a -- selector directly inside a top-level @media is a selector`, () => {
-    const source = '@media screen { --widget:hover { color:red; // remove\n } } // remove\n@media print { .a { --x: a // b; @media (x) { --y: c // d; } } }';
-    const expected = '@media screen { --widget:hover { color:red; \n } } \n@media print { .a { --x: a // b; @media (x) { --y: c // d; } } }';
+  test(`${language}: real declarations inside @media nested in a rule are kept`, () => {
+    const source = '@media print { .a { --x: a // b; @media (x) { --y: c // d; } } } // remove\n@layer x { --w:hover { color:red; // kept\n } }';
+    const expected = '@media print { .a { --x: a // b; @media (x) { --y: c // d; } } } \n@layer x { --w:hover { color:red; // kept\n } }';
     assert.equal(stripComments(source, language), expected);
   });
 
@@ -187,6 +187,20 @@ test('less: keeps a url() with interpolation', () => {
 test('less: keeps a custom property with an interpolated name', () => {
   const source = 'a { --@{name}: a // b; --x-@{i}: c // d; color: red; } // drop';
   assert.equal(stripComments(source, 'less'), 'a { --@{name}: a // b; --x-@{i}: c // d; color: red; } ');
+});
+
+// Compiler output differs here: Dart Sass reads `--widget:hover {` directly inside a
+// top-level @media or @supports as a nested rule and drops the comment, while Less reads it
+// as a custom property and keeps `// remove` in the CSS. @layer, @scope and @document keep it
+// in both.
+test('scss: a -- selector directly inside a top-level @media or @supports is a selector', () => {
+  const source = '@media screen { --widget:hover { color:red; // remove\n } }\n@supports (color:red) { --w:hover { color:red; // remove\n } }';
+  assert.equal(stripComments(source, 'scss'), '@media screen { --widget:hover { color:red; \n } }\n@supports (color:red) { --w:hover { color:red; \n } }');
+});
+
+test('less: a -- name directly inside a top-level @media is a custom property', () => {
+  const source = '@media screen { --widget:hover { color:red; // kept\n } }\n@supports (color:red) { --w:hover { color:red; // kept\n } } // drop';
+  assert.equal(stripComments(source, 'less'), '@media screen { --widget:hover { color:red; // kept\n } }\n@supports (color:red) { --w:hover { color:red; // kept\n } } ');
 });
 
 test('less: braces inside backtick JavaScript do not change the rule', () => {

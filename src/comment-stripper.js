@@ -403,15 +403,16 @@ function outputTail(output, length = 200) {
   for (let k = output.length - 1; k >= 0 && tail.length < length; k -= 1) tail = output[k] + tail;
   return tail;
 }
-// Grouping at-rules hold rules, not declarations, unless they sit inside a rule.
-const groupingAtRule = /^@(?:media|supports|container|layer|document|scope)\b/i;
+// Compiler output decides which blocks hold declarations. Dart Sass parses `--x:hover {`
+// directly inside a top-level @media or @supports as a nested rule, while Less parses it as
+// a custom property there; both treat @layer, @scope and @document blocks as declaration
+// blocks. So only SCSS @media and @supports at the top level hold rules instead.
+const ruleListAtRules = { SCSS: /^@(?:media|supports)\b/i };
 // True when the output already written is inside a block that holds declarations: a style
-// rule, or a block such as `@mixin` or `@media` nested in one. Sass and Less accept
-// declarations only there, so `--widget:hover {` at the top level or directly inside a
-// top-level `@media` is a selector. `state` carries the open blocks between calls, so each
-// chunk is read once, and skips the chunks listed in `state.opaque`. `state.quotes` lists
-// the profile's string delimiters, so braces in strings, escapes and Less backtick
-// JavaScript are not counted.
+// rule, or any block nested in one. At the top level, `--widget:hover {` is a selector.
+// `state` carries the open blocks between calls, so each chunk is read once, and skips the
+// chunks listed in `state.opaque`. `state.quotes` lists the profile's string delimiters, so
+// braces in strings, escapes and Less backtick JavaScript are not counted.
 function insideBlock(output, state) {
   if (output.length < state.chunk) Object.assign(state, { chunk: 0, blocks: [], declarationBlocks: 0, prelude: '', quote: '', escape: false, opaque: new Set() });
   for (; state.chunk < output.length; state.chunk += 1) {
@@ -423,7 +424,7 @@ function insideBlock(output, state) {
       else if (state.quote) { if (char === state.quote || (char === '\n' && state.quote !== '`')) state.quote = ''; }
       else if (state.quotes.includes(char)) state.quote = char;
       else if (char === '{') {
-        const holdsDeclarations = state.declarationBlocks > 0 || !groupingAtRule.test(state.prelude.trim());
+        const holdsDeclarations = state.blocks.length > 0 || !(state.ruleList && state.ruleList.test(state.prelude.trim()));
         state.blocks.push(holdsDeclarations);
         if (holdsDeclarations) state.declarationBlocks += 1;
         state.prelude = '';
@@ -964,7 +965,7 @@ export function stripComments(code,language='generic'){
   let arithmeticDepth = 0;
   let mysqlDollars = false;
   let customValueEnd = -1;
-  const blockState = { chunk: 0, blocks: [], declarationBlocks: 0, prelude: "", quote: "", escape: false, opaque: new Set(), quotes: profile.strings || [] };
+  const blockState = { chunk: 0, blocks: [], declarationBlocks: 0, prelude: "", quote: "", escape: false, opaque: new Set(), quotes: profile.strings || [], ruleList: ruleListAtRules[profile.name] || null };
   const tripleStrings=profile.triple?['"""',"'''"]:[];let i=0;
   while(i<code.length){
     if (profile === profiles.dotenv && code[i] === '=') {
