@@ -332,3 +332,25 @@ test('file and directory inputs keep the BOM and reject invalid UTF-8 before wri
   assert.equal(await readFile(join(dest, 'good.js'), 'utf8'), expected);
   await assert.rejects(stat(join(dest, 'bad.js')), { code: 'ENOENT' });
 }));
+
+test('stdin filename selects a profile without reading a file',async()=>fixture(async root=>{
+  const input='name = "demo" # note\n';
+  const run=args=>command(args,root,input);
+  const hinted=run(['--filename','missing/config.toml']);
+  assert.equal(hinted.status,0);
+  assert.equal(hinted.stdout,run(['--language','toml']).stdout);
+  assert.doesNotMatch(hinted.stdout,/note/);
+  assert.equal(run(['--filename','x.unknown']).stdout,run([]).stdout);
+  const override=run(['--language','javascript','--filename','x.toml']);
+  assert.equal(override.status,0);
+  assert.equal(override.stdout,input);
+  assert.deepEqual(await readdir(root),[]);
+}));
+
+test('stdin filename rejects file and directory inputs and a missing hint',()=>{
+  for(const args of [['--filename','x.js','file.js'],['--dir','.','--filename','x.js'],['--filename']]) {
+    const result=command(args,undefined,'x');
+    assert.notEqual(result.status,0);
+    assert.match(result.stderr,/--filename/);
+  }
+});
