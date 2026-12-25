@@ -1127,6 +1127,144 @@ function consumeYamlBlockScalar(source, start) {
   return { commentStart, lineEnd, end: contentEnd };
 }
 
+function canStartJsxTag(source, index) {
+  let previousIndex = index - 1;
+  while (previousIndex >= 0 && /\s/.test(source[previousIndex])) previousIndex--;
+  if (previousIndex < 0) return true;
+
+  const previous = source[previousIndex];
+  if (/[=([{,:;!?&|>]/.test(previous)) return true;
+
+  let start = previousIndex;
+  while (start >= 0 && /[\w$]/.test(source[start])) start--;
+  const token = source.slice(start + 1, previousIndex + 1);
+  return ["return", "yield", "throw", "case", "else", "default"].includes(token);
+}
+
+function looksLikeTypeScriptGenericArrow(source, start) {
+  let cursor = start;
+  while (cursor < source.length && /\s/.test(source[cursor])) cursor++;
+  if (source[cursor] !== "(") return false;
+
+  let depth = 0;
+  let quote = "";
+  for (; cursor < source.length; cursor++) {
+    const char = source[cursor];
+    if (quote) {
+      if (char === "\\") cursor++;
+      else if (char === quote) quote = "";
+      continue;
+    }
+    if (char === "'" || char === '"' || char === String.fromCharCode(96)) {
+      quote = char;
+      continue;
+    }
+    if (char === "(") depth++;
+    else if (char === ")") {
+      depth--;
+      if (depth === 0) {
+        cursor++;
+        while (cursor < source.length && /\s/.test(source[cursor])) cursor++;
+        return source.startsWith("=>", cursor);
+      }
+    }
+  }
+  return false;
+}
+
+function consumeJsxTag(source, start) {
+  if (source[start] !== "<") return null;
+
+  let cursor = start + 1;
+  let closing = false;
+  if (source[cursor] === "/") {
+    closing = true;
+    cursor++;
+  }
+
+  if (source[cursor] === ">") {
+    return { name: "", closing, selfClosing: false, end: cursor + 1 };
+  }
+
+  if (!/[A-Za-z_$]/.test(source[cursor] || "")) return null;
+  const nameStart = cursor++;
+  while (cursor < source.length && /[A-Za-z0-9_$:.-]/.test(source[cursor])) cursor++;
+  if (cursor < source.length && !/[\s/>]/.test(source[cursor])) return null;
+  const name = source.slice(nameStart, cursor);
+
+  let quote = "";
+  let braceDepth = 0;
+  let angleDepth = 0;
+  while (cursor < source.length) {
+    const char = source[cursor];
+    if (quote) {
+      if (char === "\\") cursor++;
+      else if (char === quote) quote = "";
+      cursor++;
+      continue;
+    }
+    if (char === "'" || char === '"' || char === String.fromCharCode(96)) {
+      quote = char;
+      cursor++;
+      continue;
+    }
+    if (char === "{") {
+      braceDepth++;
+      cursor++;
+      continue;
+    }
+    if (char === "}" && braceDepth > 0) {
+      braceDepth--;
+      cursor++;
+      continue;
+    }
+    if (char === "<" && braceDepth === 0) {
+      angleDepth++;
+      cursor++;
+      continue;
+    }
+    if (char === ">" && braceDepth === 0 && angleDepth > 0) {
+      angleDepth--;
+      cursor++;
+      continue;
+    }
+    if (char === ">" && braceDepth === 0) {
+      let previous = cursor - 1;
+      while (previous >= nameStart && /\s/.test(source[previous])) previous--;
+      return {
+        name,
+        closing,
+        closingSlashIndex: closing ? start + 1 : -1,
+        selfClosingSlashIndex: !closing && source[previous] === "/" ? previous : -1,
+        selfClosing: !closing && source[previous] === "/",
+        end: cursor + 1,
+      };
+    }
+    cursor++;
+  }
+
+  return null;
+}
+
+function consumeJsxCommentContainer(source, start) {
+  if (source[start] !== "{") return start;
+
+  let cursor = start + 1;
+  const skipWhitespace = () => {
+    while (cursor < source.length && /\s/.test(source[cursor])) cursor++;
+  };
+
+  skipWhitespace();
+  let foundComment = false;
+  while (source.startsWith("/*", cursor)) {
+    foundComment = true;
+    cursor = consumeBlockComment(source, cursor, "/*", "*/");
+    skipWhitespace();
+  }
+
+  return foundComment && source[cursor] === "}" ? cursor + 1 : start;
+}
+
 export function stripComments(code,language='generic'){
   if(typeof code!=='string'||code.length===0)return code;
   const profile=resolveLanguage(language),output=[];
@@ -1136,8 +1274,15 @@ export function stripComments(code,language='generic'){
   let mysqlDollars = false;
   let customValueEnd = -1;
   const blockState = { chunk: 0, blocks: [], declarationBlocks: 0, interpolation: 0, parens: 0, mapKeys: profile.mapKeys, prelude: "", quote: "", escape: false, opaque: new Set(), quotes: profile.strings || [], ruleList: ruleListAtRules[profile.name] || null };
-  const tripleStrings=profile.triple?['"""',"'''"]:[];let i=0;
+  const tripleStrings=profile.triple?['"""',"'''"]:[];
+  const isJsxProfile = profile === profiles.javascript || profile === profiles.typescript;
+  const jsxTags = [];
+  const jsxExpressions = [];
+  const jsxTagSlashes = new Set();
+  let jsxTagEnd = -1;
+  let i=0;
   while(i<code.length){
+    if (isJsxProfile && jsxTagEnd !== -1 && i >= jsxTagEnd) jsxTagEnd = -1;
     if (profile === profiles.dotenv && code[i] === '=') {
       const end = consumeDotenvValue(code, i + 1);
       output.push(code.slice(i, end));
@@ -1324,7 +1469,47 @@ export function stripComments(code,language='generic'){
       const end=consumeDollarQuote(code,i);
       if(end>i){output.push(code.slice(i,end));i=end;continue;}
     }
-    if(profile.regex&&code[i]==='/'&&code[i+1]!=='/'&&code[i+1]!=='*'&&looksLikeRegexStart(code,i)){const end=consumeRegex(code,i);output.push(code.slice(i,end));i=end;continue;}
+    if(profile.regex&&!(isJsxProfile&&jsxTagSlashes.has(i))&&code[i]==='/'&&code[i+1]!=='/'&&code[i+1]!=='*'&&looksLikeRegexStart(code,i)){const end=consumeRegex(code,i);output.push(code.slice(i,end));i=end;continue;}
+    if (isJsxProfile && jsxTagEnd === -1 && code[i] === "<") {
+      const tag = consumeJsxTag(code, i);
+      if (tag && (jsxTags.length > 0 || (canStartJsxTag(code, i) && !(profile === profiles.typescript && looksLikeTypeScriptGenericArrow(code, tag.end))))) {
+        if (tag.closingSlashIndex >= 0) jsxTagSlashes.add(tag.closingSlashIndex);
+        if (tag.selfClosingSlashIndex >= 0) jsxTagSlashes.add(tag.selfClosingSlashIndex);
+        if (tag.closing) {
+          const matchingTag = jsxTags.lastIndexOf(tag.name);
+          if (matchingTag >= 0) jsxTags.length = matchingTag;
+        } else if (!tag.selfClosing) {
+          jsxTags.push(tag.name);
+        }
+        jsxTagEnd = tag.end;
+      }
+    }
+    if (isJsxProfile && jsxTagEnd === -1 && code[i] === "{") {
+      const expression = jsxExpressions[jsxExpressions.length - 1];
+      const canRemoveJsxComment =
+        jsxTags.length > 0 &&
+        (!expression || jsxTags.length > expression.jsxDepth);
+      if (canRemoveJsxComment) {
+        const end = consumeJsxCommentContainer(code, i);
+        if (end > i) {
+          appendLineBreaks(code, i, end, output, profile.unicodeLineTerminators);
+          i = end;
+          continue;
+        }
+      }
+      if (jsxTags.length > 0) {
+        if (expression && jsxTags.length === expression.jsxDepth) {
+          expression.depth++;
+        } else {
+          jsxExpressions.push({ jsxDepth: jsxTags.length, depth: 1 });
+        }
+      }
+    }
+    if (isJsxProfile && jsxTagEnd === -1 && code[i] === "}" && jsxExpressions.length > 0) {
+      const expression = jsxExpressions[jsxExpressions.length - 1];
+      expression.depth--;
+      if (expression.depth === 0) jsxExpressions.pop();
+    }
     if (profile.cssUrls && code.startsWith('--', i) && i >= customValueEnd && trackCssContext(output, blockState)) {
       const end = customPropertyValueEnd(code, i, lastSignificant(output), profile);
       if (end > i) customValueEnd = end;
