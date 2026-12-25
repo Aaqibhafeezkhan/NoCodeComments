@@ -68,6 +68,8 @@ A single file is written to a separate `.stripped` output by default; the origin
 
 Repeat `--include` and `--exclude` options to filter project scans. Excludes win over includes. Patterns support `*`, `?`, and `**`. Nested `.nocodecommentsignore` files may exclude paths and use `!` to re-include later entries within that ignore file. Symlinks are skipped and files containing NUL bytes are rejected as binary.
 
+For stdin, use `nocodecomments --filename config.toml` to infer a profile without opening the named file. An explicit `--language` or configured language takes precedence. Unknown extensions use the generic profile. Do not combine this hint with a file argument or `--dir`.
+
 An optional versioned `.nocodecomments.json` config supports `language`, `include`, `exclude`, and `ignoreFile`. Explicit command-line values override config defaults. The CLI writes transformed source to stdout only in stdin mode; diagnostics are sent to stderr.
 
 Use `--check` in CI to compare a file, a directory or stdin with the stripped result. It reports each input that would change on stderr and writes no files or transformed source. Directory checks use the same filters and don't require `--output-dir`. Use `--check` separately from `--dry-run` and `--in-place`.

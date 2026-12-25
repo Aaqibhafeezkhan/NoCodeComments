@@ -16,6 +16,7 @@ Usage:
 
 Options:
   -l, --language <name>       Select a language profile
+      --filename <name>       Infer a stdin profile without reading the named file
       --list-languages        List profile IDs, names and extensions (use alone)
   -o, --output <file>         Write a file to this path
       --dir <directory>       Process a directory recursively
@@ -37,7 +38,7 @@ The default file output is <name>.stripped<extension>. Directory sources are nev
 
 function parseArgs(argv) {
   const options = { include: [], exclude: [], ignoreFile: '.nocodecommentsignore' };
-  const values = new Map([['-l','language'],['--language','language'],['-o','output'],['--output','output'],['--dir','dir'],['--output-dir','outputDir'],['--include','include'],['--exclude','exclude'],['--ignore-file','ignoreFile'],['--config','config']]);
+  const values = new Map([['--filename','filename'],['-l','language'],['--language','language'],['-o','output'],['--output','output'],['--dir','dir'],['--output-dir','outputDir'],['--include','include'],['--exclude','exclude'],['--ignore-file','ignoreFile'],['--config','config']]);
   for (let i=0;i<argv.length;i+=1) {
     const arg=argv[i];
     if (arg==='--help'||arg==='-h') { options.help=true; continue; }
@@ -61,6 +62,7 @@ function parseArgs(argv) {
     if (options.input) throw new Error('Only one input file may be supplied');
     options.input=arg;
   }
+  if (options.filename && (options.input || options.dir)) throw new Error('--filename is only for stdin');
   if (options.check && (options.dryRun || options.inPlace)) {
     throw new Error('--check cannot be combined with --dry-run or --in-place');
   }
@@ -310,7 +312,7 @@ async function run() {
     let source='';
     for await (const chunk of process.stdin) source+=chunk;
     if(!source) { process.stderr.write('No input received on stdin.\n'); return EXIT.success; }
-    const language=options.language||'generic';
+    const language=options.language||detectLanguageByFilename(options.filename);
     const result=transformSource(source,language);
     if(options.check) return checkResult('stdin',source,result);
     process.stdout.write(result);
