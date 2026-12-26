@@ -79,4 +79,14 @@ Run \`npm test\` for regression tests. Run \`npm run benchmark\` for repeatable 
 
 ## Large browser inputs
 
-The browser worker uses an initial 1,000,000-character cutoff, matching the large-input size included in the repeatable benchmark workload. It is terminated when a newer edit arrives; smaller inputs stay on the synchronous path. Worker failures fall back to the synchronous implementation, and the input remains in the editor. Re-run the benchmark on representative devices before changing the cutoff.
+The browser worker uses an initial 1,000,000-character cutoff, matching the large-input size included in the repeatable benchmark workload. A newer edit replaces the request: one that still waits is cancelled and the worker stays, and a scan that already runs is ended with its worker. Answers to older requests are ignored. Smaller inputs stay on the synchronous path. Worker failures fall back to the synchronous implementation, and the input remains in the editor. Re-run the benchmark on representative devices before changing the cutoff.
+
+Messages to `src/comment-worker.js`:
+
+| Message | Answer |
+| --- | --- |
+| `{ type: 'strip', id, source, language }` | `{ type: 'started', id }`, then `{ id, source, language, result }` or `{ id, source, language, error }` |
+| `{ type: 'cancel', id }` | `{ type: 'cancelled', id }` if the request still waits, otherwise nothing |
+| `{ id, source, language }` | as `strip`, without the `started` message |
+
+Any other message gets `{ id, error }`.
