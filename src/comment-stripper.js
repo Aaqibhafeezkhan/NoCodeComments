@@ -846,6 +846,10 @@ function swiftRawOpening(source, start) {
   return { end: quoteStart + quote.length, close: quote + hashes, escape: '\\' + hashes, raw: true };
 }
 
+// Swift Package Manager reads the tools version from the first line of Package.swift that is
+// not blank: `// swift-tools-version: 6.0`, optionally followed by `;` and more text.
+const swiftToolsVersion = /^\s*\/\/[ \t]*swift-tools-version:[ \t]*\d+\.\d+(?:\.\d+)?(?:[-+][\w.+-]+)?[ \t]*(?:;[^\r\n]*)?(?=[\r\n]|$)/i;
+
 function consumeSwiftRawString(source, start) {
   const opening = swiftRawOpening(source, start);
   if (!opening.close) return opening.end;
@@ -1466,6 +1470,13 @@ export function stripComments(code,language='generic'){
   let jsxTagEnd = -1;
   let commonLispCommentEnd = -1;
   let i=0;
+  if (profile.swiftToolsVersion) {
+    const directive = swiftToolsVersion.exec(code);
+    if (directive) {
+      output.push(directive[0]);
+      i = directive[0].length;
+    }
+  }
   while(i<code.length){
     if (profile.commonLisp) {
       // Characters such as #\; and escapes such as \| are not delimiters.
