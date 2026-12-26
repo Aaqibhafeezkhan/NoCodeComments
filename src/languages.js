@@ -5,7 +5,7 @@ const profiles = {
   c:{name:'C',extensions:['c','h'],line:['//'],block:[['/*','*/']],strings:['"',"'"]},
   cpp:{name:'C++',cppRaw:true,extensions:['cc','cpp','cxx','hpp','hh','hxx','cu','cuh'],line:['//'],block:[['/*','*/']],strings:['"',"'"]},
   csharp:{name:'C#',csharpStrings:true,extensions:['cs'],line:['//'],block:[['/*','*/']],strings:['"',"'"]},
-  go:{name:'Go',extensions:['go'],line:['//'],block:[['/*','*/']],strings:['"',"'",'`']},
+  go:{name:'Go',goDirectives:true,extensions:['go'],line:['//'],block:[['/*','*/']],strings:['"',"'",'`']},
   rust:{nestedBlock:'/*',name:'Rust',rustLifetimes:true,rustRaw:true,extensions:['rs'],line:['//'],block:[['/*','*/']],strings:['"',"'",'`']},
   swift:{nestedBlock:'/*',name:'Swift',swiftRaw:true,extensions:['swift'],line:['//'],block:[['/*','*/']],strings:['"',"'"]},
   kotlin:{nestedBlock:'/*',name:'Kotlin',extensions:['kt','kts'],line:['//'],block:[['/*','*/']],strings:['"',"'"],rawTriple:true},
