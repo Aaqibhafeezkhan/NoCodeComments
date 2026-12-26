@@ -59,6 +59,7 @@ cat input.js | node bin/nocodecomments.js --language javascript
 node bin/nocodecomments.js --dir ./src --output-dir ./stripped --include '**/*.js' --exclude '**/*.generated.js'
 node bin/nocodecomments.js --dry-run --dir ./src --output-dir ./stripped
 node bin/nocodecomments.js --check --dir ./src
+node bin/nocodecomments.js --report --dir ./src
 node bin/nocodecomments.js --check --json --dir ./src
 node bin/nocodecomments.js --in-place input.js
 ```
@@ -74,6 +75,17 @@ For stdin, use `nocodecomments --filename config.toml` to infer a profile withou
 An optional versioned `.nocodecomments.json` config supports `language`, `include`, `exclude`, and `ignoreFile`. Explicit command-line values override config defaults. The CLI writes transformed source to stdout only in stdin mode; diagnostics are sent to stderr.
 
 Use `--check` in CI to compare a file, a directory or stdin with the stripped result. It reports each input that would change on stderr and writes no files or transformed source. Directory checks use the same filters and don't require `--output-dir`. Use `--check` separately from `--dry-run` and `--in-place`.
+
+Use `--report` with `--dir` to see which files a scan would process, before you run it. It takes the same filters, reads no source file and writes nothing. Each line on stdout has three tab-separated fields: `selected`, the path and the language profile, or `excluded`, the path and the reason:
+
+```text
+selected	src/app.js	javascript
+excluded	src/app.generated.js	matches --exclude **/*.generated.js
+excluded	src/logo.png	unsupported file type
+excluded	src/vendor/lib.js	ignored by src/.nocodecommentsignore
+```
+
+The reasons are given in the order in which the filters apply: `--include`, `--exclude`, ignore files, dotenv files, unsupported types. Symbolic links are listed but not followed.
 
 Exit codes: `0` success (clean in check mode), `1` at least one input would change under `--check`, `2` invalid arguments or config, `3` file or directory I/O failure, and `4` transformation failure. Errors take precedence over changes.
 
