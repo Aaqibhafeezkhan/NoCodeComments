@@ -354,3 +354,91 @@ test('stdin filename rejects file and directory inputs and a missing hint',()=>{
     assert.match(result.stderr,/--filename/);
   }
 });
+
+test('--json reports an empty directory and keeps the exit code of --fail-on-empty',async()=>fixture(async root=>{
+  await mkdir(join(root,'src'));
+  const empty=command(['--check','--json','--dir','src'],root);
+  assert.equal(empty.status,0);
+  assert.deepEqual(JSON.parse(empty.stdout),{ version:1, checkedFiles:[], changedFiles:[], skippedFiles:[], errors:[], exitCode:0 });
+  assert.equal(empty.stderr,'Processed: 0, skipped: 0, failed: 0\n');
+  const failed=command(['--check','--json','--fail-on-empty','--dir','src'],root);
+  assert.equal(failed.status,1);
+  assert.equal(JSON.parse(failed.stdout).exitCode,1);
+}));
+
+test('--json lists checked, changed, skipped and failed files of a directory',async()=>fixture(async root=>{
+  await mkdir(join(root,'src','lib'),{recursive:true});
+  await writeFile(join(root,'src','clean.js'),'const a=1;\n');
+  await writeFile(join(root,'src','lib','changed.js'),'const b=2; // two\n');
+  await writeFile(join(root,'src','excluded.js'),'// out\n');
+  await writeFile(join(root,'src','ignored.js'),'// out\n');
+  await writeFile(join(root,'src','notes.txt'),'text\n');
+  await writeFile(join(root,'src','.nocodecommentsignore'),'ignored.js\n');
+  await writeFile(join(root,'src','bad.js'),Buffer.from([97,0]));
+  const args=['--dir','src','--exclude','excluded.js'];
+  const expected={
+    version:1,
+    checkedFiles:['clean.js','lib/changed.js'],
+    changedFiles:['lib/changed.js'],
+    skippedFiles:['.nocodecommentsignore','excluded.js','ignored.js','notes.txt'],
+    exitCode:3
+  };
+  for(const mode of [['--check'],['--dry-run','--output-dir','dry'],['--output-dir','out']]) {
+    const result=command([...args,...mode,'--json'],root);
+    assert.equal(result.status,3);
+    const { errors, ...rest }=JSON.parse(result.stdout);
+    for(const key of ['checkedFiles','skippedFiles']) rest[key].sort();
+    assert.deepEqual(rest,expected);
+    assert.deepEqual(errors.map(({file,type})=>({file,type})),[{file:'bad.js',type:'io'}]);
+    assert.match(errors[0].message,/Refusing binary file/);
+    assert.match(result.stderr,/Processed: 2, skipped: 4, failed: 1\n$/);
+  }
+  await assert.rejects(stat(join(root,'dry')));
+  assert.equal(await readFile(join(root,'out','lib','changed.js'),'utf8'),'const b=2; \n');
+}));
+
+test('--json reports a single file and a missing one',async()=>fixture(async root=>{
+  await writeFile(join(root,'a.js'),'let a; // a\n');
+  const written=command(['--json','a.js'],root);
+  assert.equal(written.status,0);
+  assert.deepEqual(JSON.parse(written.stdout),{ version:1, checkedFiles:['a.js'], changedFiles:['a.js'], skippedFiles:[], errors:[], exitCode:0 });
+  assert.equal(await readFile(join(root,'a.stripped.js'),'utf8'),'let a; \n');
+  const missing=command(['--json','missing.js'],root);
+  assert.equal(missing.status,3);
+  const summary=JSON.parse(missing.stdout);
+  assert.equal(summary.exitCode,3);
+  assert.deepEqual([summary.errors[0].file,summary.errors[0].type],['missing.js','io']);
+  assert.match(missing.stderr,/ENOENT/);
+}));
+
+test('--json leaves stdout to the source when it comes from stdin',()=>{
+  const args=['--json','--language','javascript'];
+  const result=command(args,undefined,'let a; // a\n');
+  assert.equal(result.status,0);
+  assert.equal(result.stdout,'let a; \n');
+  assert.deepEqual(JSON.parse(result.stderr),{ version:1, checkedFiles:['stdin'], changedFiles:['stdin'], skippedFiles:[], errors:[], exitCode:0 });
+  const empty=command(args,undefined,'');
+  assert.equal(empty.stdout,'');
+  assert.deepEqual(JSON.parse(empty.stderr).checkedFiles,[]);
+  const check=command([...args,'--check'],undefined,'let a; // a\n');
+  assert.equal(check.status,1);
+  assert.deepEqual(JSON.parse(check.stdout).changedFiles,['stdin']);
+  assert.equal(check.stderr,'Would change: stdin\n');
+});
+
+test('--json reports invalid arguments and config',async()=>fixture(async root=>{
+  const cases=[[['--json','--nope'],/Unknown option: --nope/],[['--json','--dir','src'],/--output-dir is required/]];
+  for(const [args,message] of cases) {
+    const result=command(args,root);
+    assert.equal(result.status,2);
+    const summary=JSON.parse(result.stdout);
+    assert.equal(summary.exitCode,2);
+    assert.deepEqual([summary.errors[0].file,summary.errors[0].type],[null,'arguments']);
+    assert.match(summary.errors[0].message,message);
+    assert.match(result.stderr,message);
+  }
+  await writeFile(join(root,'.nocodecomments.json'),'{"version":2}');
+  const config=command(['--json','--check','--dir','.'],root);
+  assert.equal(config.status,2);
+  assert.match(JSON.parse(config.stdout).errors[0].message,/^Configuration error:/);
+}));

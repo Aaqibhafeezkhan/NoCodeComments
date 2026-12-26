@@ -29,6 +29,7 @@ Options:
       --dry-run               Report planned files without writing output
       --check                 Exit 1 if stripping would change any input (read-only)
       --fail-on-empty         With --check --dir, exit 1 if no supported files are checked
+      --json                  Print a JSON summary of the run (see the README)
   -h, --help                  Show this help
   -v, --version               Show the version
 
@@ -50,6 +51,7 @@ function parseArgs(argv) {
     }
     if (arg==='--check') { options.check=true; continue; }
     if (arg==='--fail-on-empty') { options.failOnEmpty=true; continue; }
+    if (arg==='--json') { options.json=true; continue; }
     if (arg==='--dry-run') { options.dryRun=true; continue; }
     if (arg==='--in-place') { options.inPlace=true; continue; }
     if (values.has(arg)) {
@@ -207,13 +209,50 @@ function transformSource(source, language) {
   }
 }
 
-function checkResult(input, source, result) {
+function checkResult(input, source, result, report) {
   if (source===result) return EXIT.success;
-  process.stderr.write(`Would change: ${input}\n`);
+  report.note(`Would change: ${input}\n`);
   return EXIT.changed;
 }
 
-async function processFile(input, output, options) {
+function errorCode(error) {
+  return error.code==='NOCC_PROCESSING'?EXIT.processing:EXIT.io;
+}
+
+// Collects what --json prints. Without --json it only passes the notes on to stderr.
+function createReport() {
+  const lists={ checkedFiles:[], changedFiles:[], skippedFiles:[], errors:[] };
+  const names=Object.fromEntries(Object.entries(EXIT).map(([name,code])=>[code,name]));
+  return {
+    json:false,
+    // stdout carries the transformed source, so the summary goes to stderr and the notes are left out there.
+    sourceOnStdout:false,
+    note(text) { if(!(this.json&&this.sourceOnStdout)) process.stderr.write(text); },
+    checked(file, changed) { lists.checkedFiles.push(file); if(changed) lists.changedFiles.push(file); },
+    skipped(file) { lists.skippedFiles.push(file); },
+    failed(file, code, error) {
+      lists.errors.push({ file, type:names[code], message:error.message });
+      this.note(`${error.message}\n`);
+    },
+    print(exitCode) {
+      if(!this.json) return;
+      const stream=this.sourceOnStdout?process.stderr:process.stdout;
+      stream.write(`${JSON.stringify({ version:1, ...lists, exitCode },null,2)}\n`);
+    }
+  };
+}
+
+async function isSkipped(file, relativePath, root, language, options) {
+  if(options.include.length&&!matchesAny(relativePath,options.include)) return true;
+  if(matchesAny(relativePath,options.exclude)) return true;
+  const rules=await readIgnoreRules(root,file,options.ignoreFile);
+  if(isIgnoredByRules(file,root,rules)) return true;
+  // Detect dotenv for explicit files without adding secrets to bulk output by default.
+  if(!options.language&&language==='dotenv') return true;
+  return language==='generic';
+}
+
+async function processFile(input, output, options, report, name) {
   const info=await stat(input);
   const raw=await readFile(input);
   if(raw.includes(0)) throw new Error(`Refusing binary file: ${input}`);
@@ -225,8 +264,15 @@ async function processFile(input, output, options) {
   }
   const language=options.language||detectLanguageByFilename(input);
   const result=transformSource(source,language);
-  if(options.check) return checkResult(input,source,result);
-  if(options.dryRun) { process.stderr.write(`Would process ${input} (${language}) -> ${output}\n`); return EXIT.success; }
+  if(options.check) {
+    report.checked(name,source!==result);
+    return checkResult(input,source,result,report);
+  }
+  if(options.dryRun) {
+    report.checked(name,source!==result);
+    report.note(`Would process ${input} (${language}) -> ${output}\n`);
+    return EXIT.success;
+  }
   if(options.inPlace) {
     const backup=`${input}.bak`;
     try { await stat(backup); throw new Error(`Backup already exists: ${backup}`); } catch(error) { if(error.code!=='ENOENT') throw error; }
@@ -240,13 +286,20 @@ async function processFile(input, output, options) {
     await chmod(output,info.mode);
     await utimes(output,info.atime,info.mtime);
   }
+  report.checked(name,source!==result);
   return EXIT.success;
 }
 
-async function run() {
+async function run(report) {
+  const argv=process.argv.slice(2);
   let parsed;
-  try { parsed=parseArgs(process.argv.slice(2)); }
-  catch(error) { process.stderr.write(`${error.message}\nTry --help for usage.\n`); return EXIT.arguments; }
+  try { parsed=parseArgs(argv); }
+  catch(error) {
+    report.json=argv.includes('--json');
+    report.failed(null,EXIT.arguments,error);
+    report.note('Try --help for usage.\n');
+    return EXIT.arguments;
+  }
   if(parsed.help) { process.stdout.write(HELP); return EXIT.success; }
   if(parsed.version) { process.stdout.write(`${VERSION}\n`); return EXIT.success; }
   if(parsed.listLanguages) {
@@ -257,9 +310,14 @@ async function run() {
     }
     return EXIT.success;
   }
+  report.json=Boolean(parsed.json);
+  report.sourceOnStdout=!parsed.input&&!parsed.dir&&!parsed.check;
   let options;
   try { options=mergeOptions(parsed,await loadConfig(parsed.config)); }
-  catch(error) { process.stderr.write(`Configuration error: ${error.message}\n`); return EXIT.arguments; }
+  catch(error) {
+    report.failed(null,EXIT.arguments,new Error(`Configuration error: ${error.message}`));
+    return EXIT.arguments;
+  }
   try {
     if(options.inPlace&&(options.dir||options.output||!options.input)) throw new Error('--in-place requires exactly one input file and cannot be combined with --dir or --output');
     if(options.dir) {
@@ -273,29 +331,26 @@ async function run() {
       let processed=0, failed=0;
       for(const file of paths) {
         const relativePath=relative(sourceRoot,file).split(sep).join('/');
-        if(options.include.length&&!matchesAny(relativePath,options.include)) continue;
-        if(matchesAny(relativePath,options.exclude)) continue;
-        const rules=await readIgnoreRules(sourceRoot,file,options.ignoreFile);
-        if(isIgnoredByRules(file,sourceRoot,rules)) continue;
         const language=options.language||detectLanguageByFilename(file);
-        // Detect dotenv for explicit files without adding secrets to bulk output by default.
-        if(!options.language&&language==='dotenv') continue;
-        if(language==='generic') continue;
+        if(await isSkipped(file,relativePath,sourceRoot,language,options)) {
+          report.skipped(relativePath);
+          continue;
+        }
         try {
           const output=destinationRoot?join(destinationRoot,relativePath):null;
-          const code=await processFile(file,output,{...options,language});
+          const code=await processFile(file,output,{...options,language},report,relativePath);
           exitCode=Math.max(exitCode,code);
           processed+=1;
         } catch(error) {
           failed+=1;
-          exitCode=Math.max(exitCode,error.code==='NOCC_PROCESSING'?EXIT.processing:EXIT.io);
-          process.stderr.write(`${error.message}\n`);
+          exitCode=Math.max(exitCode,errorCode(error));
+          report.failed(relativePath,errorCode(error),error);
         }
       }
       const skipped=paths.length-processed-failed;
-      process.stderr.write(`Processed: ${processed}, skipped: ${skipped}, failed: ${failed}\n`);
+      report.note(`Processed: ${processed}, skipped: ${skipped}, failed: ${failed}\n`);
       if (options.failOnEmpty && processed + failed === 0) {
-        process.stderr.write('No supported files matched the directory/check filters.\n');
+        report.note('No supported files matched the directory/check filters.\n');
         return Math.max(exitCode, EXIT.changed);
       }
       return exitCode;
@@ -305,23 +360,28 @@ async function run() {
       if (!options.inPlace && output === input) throw new Error('Output path must differ from the input path; use --in-place to replace the source safely');
       const info=await lstat(input);
       if(!info.isFile()||info.isSymbolicLink()) throw new Error('Input must be a regular file, not a directory or symbolic link');
-      return await processFile(input,output,options);
+      return await processFile(input,output,options,report,options.input);
     }
     if(options.output||options.outputDir) throw new Error('An output path requires an input file');
     if(options.dryRun) throw new Error('--dry-run requires a file or directory input');
     let source='';
     for await (const chunk of process.stdin) source+=chunk;
-    if(!source) { process.stderr.write('No input received on stdin.\n'); return EXIT.success; }
+    if(!source) { report.note('No input received on stdin.\n'); return EXIT.success; }
     const language=options.language||detectLanguageByFilename(options.filename);
     const result=transformSource(source,language);
-    if(options.check) return checkResult('stdin',source,result);
+    report.checked(options.filename||'stdin',source!==result);
+    if(options.check) return checkResult('stdin',source,result,report);
     process.stdout.write(result);
     return EXIT.success;
   } catch(error) {
-    process.stderr.write(`${error.message}\n`);
-    if (error.code === 'NOCC_PROCESSING') return EXIT.processing;
-    return /^(Unknown option:|Missing value for|Only one input|--[a-z-]+ requires|--[a-z-]+ is required|Configuration error:|Output path must differ|The output directory must be separate)/i.test(error.message)?EXIT.arguments:EXIT.io;
+    const isArguments=/^(Unknown option:|Missing value for|Only one input|--[a-z-]+ requires|--[a-z-]+ is required|Configuration error:|Output path must differ|The output directory must be separate)/i.test(error.message);
+    const code=error.code!=='NOCC_PROCESSING'&&isArguments?EXIT.arguments:errorCode(error);
+    const file=options.input||options.dir||options.filename||'stdin';
+    report.failed(code===EXIT.arguments?null:file,code,error);
+    return code;
   }
 }
 
-process.exitCode=await run();
+const report=createReport();
+process.exitCode=await run(report);
+report.print(process.exitCode);
