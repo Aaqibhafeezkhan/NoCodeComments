@@ -1,4 +1,9 @@
 const snippets=[
+  {name:'Makefile',code:`# build settings
+COLOR = \\#ff0000 # keep the hash
+build: main.c # compile
+\t# the shell sees this line
+\tcc -o app main.c`},
   {name:'C',code:`#include <stdio.h>
 // print a URL safely
 const char *url = "https://example.com/a//b";

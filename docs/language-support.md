@@ -11,6 +11,7 @@ NoCodeComments uses conservative lexical scanning. It is not a compiler, AST tra
 | Rust | `//` | `/* ... */` | characters, quoted strings, raw strings (`r#"..."#`) and raw byte strings (`br##"..."##`) |
 | Java, C, C#, Go, Swift, Kotlin, Scala, Dart, Groovy, D, Solidity | \`//\` | \`/* ... */\` | single/double quotes |
 | Python, Ruby, Perl, R, Shell, PowerShell, YAML, Dockerfile, Elixir | \`#\` or language-specific | profile-dependent | single/double quotes; Python triple strings; YAML literal (`\|`) and folded (`>`) block scalars |
+| Makefile | `#` | none | escaped `\#`, recipes, `define` bodies, and `$(...)` or `${...}` |
 | CSS, HTML, XML, JSONC | profile-dependent | CSS/JSONC block comments; HTML/XML markup comments | quoted strings |
 | SCSS, Less | `//` | `/* ... */` | quoted strings, unquoted `url(...)` values, `//` after a URL scheme such as `https:`, custom property values, and Less inline JavaScript in backticks |
 | SQL | `--` | `/* ... */` | single/double quotes and PostgreSQL dollar quotes |
@@ -19,6 +20,15 @@ NoCodeComments uses conservative lexical scanning. It is not a compiler, AST tra
 | Lua, Haskell, Julia, Nim, MATLAB, Fortran, Lisp, Erlang, Prolog, Pascal, Visual Basic, Batch, Assembly, COBOL | profile-specific | profile-specific | configured quoted strings |
 
 The canonical profile list lives in \`src/languages.js\`. Tests identify a representative fixture for each registered profile. The generic profile is best-effort only.
+
+## Makefile comments
+
+`Makefile`, `GNUmakefile` and `.mk` files select the Makefile profile. A comment that ends in a backslash continues on the next line, and all of it is removed. Quotes do not protect a `#`, because make does not treat them specially. These parts stay untouched:
+
+- recipe lines (starting with a tab or the `.RECIPEPREFIX` character), their continuation lines, and recipes after `target: prerequisites ;`, since make passes their `#` text to the shell
+- the body of `define ... endef`
+- a `#` inside `$(...)` or `${...}`; GNU make before 4.3 starts a comment there
+- a line with a comment directly after an even number of backslashes, such as `path\\# note`
 
 ## TOML strings
 

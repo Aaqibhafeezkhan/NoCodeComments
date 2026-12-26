@@ -1354,9 +1354,90 @@ function consumeJsxCommentContainer(source, start) {
   return foundComment && source[cursor] === "}" ? cursor + 1 : start;
 }
 
+// An odd number of backslashes at the end joins a Makefile line to the next one.
+function makefileLineContinues(line) {
+  return /\\*$/.exec(line)[0].length % 2 === 1;
+}
+
+// Scans one physical line. `state` carries over continued lines: `kind` is "rule" or "assignment"
+// once known, and `closing` holds the brackets still open in `$(...)` and `${...}`.
+function scanMakefileLine(line, state) {
+  let i = 0;
+  while (i < line.length) {
+    const char = line[i];
+    if (char === '\\') {
+      const count = /^\\+/.exec(line.slice(i))[0].length;
+      // `\#` is a literal hash. After an even number of backslashes a comment starts, but removing
+      // it could change what those backslashes mean, so the line stays as it is.
+      if (count % 2 === 0 && line[i + count] === '#') return { text: line, next: 'keep' };
+      i += count + count % 2;
+      continue;
+    }
+    if (char === '$') {
+      if (line[i + 1] === '(') state.closing.push(')');
+      if (line[i + 1] === '{') state.closing.push('}');
+      i += 2;
+      continue;
+    }
+    if (state.closing.length) {
+      const closing = state.closing[state.closing.length - 1];
+      if (char === closing) state.closing.pop();
+      else if (char === (closing === ')' ? '(' : '{')) state.closing.push(closing);
+      i += 1;
+      continue;
+    }
+    if (char === '#') return { text: line.slice(0, i), next: 'remove' };
+    // The text after `target: prerequisites ;` is a recipe.
+    if (char === ';' && state.kind === 'rule') return { text: line, next: 'keep' };
+    if (!state.kind && (char === '=' || char === ':')) {
+      state.kind = /^:{0,3}=/.test(line.slice(i)) ? 'assignment' : 'rule';
+    }
+    i += 1;
+  }
+  return { text: line, next: 'scan' };
+}
+
+function stripMakefile(source) {
+  const output = [];
+  const parts = source.split(/(\r\n|\r|\n)/);
+  let recipePrefix = '\t';
+  let defineDepth = 0;
+  // What a continued line does with the next one: scan it, keep it (recipes) or remove it (comments).
+  let next = '';
+  let state = null;
+  for (let index = 0; index < parts.length; index += 2) {
+    const line = parts[index];
+    let text = line;
+    if (next === 'remove') {
+      text = '';
+    } else if (next !== 'keep') {
+      if (!next) {
+        state = { kind: '', closing: [] };
+        const isDefine = /^ *(?:(?:override|export|private)[ \t]+)*define[ \t]+(?![:?+!]*=)/.test(line);
+        if (defineDepth && isDefine) defineDepth += 1;
+        else if (defineDepth && /^ *endef(?![^\s#])/.test(line)) defineDepth -= 1;
+        else if (isDefine) defineDepth = 1;
+        // The body of a define is text; only its first and last lines can have comments.
+        if (defineDepth > 1 || (defineDepth && !isDefine)) {
+          output.push(line, parts[index + 1] ?? '');
+          continue;
+        }
+        const prefix = /^ *\.RECIPEPREFIX[ \t]*:{0,3}\??=[ \t]*(\S?)/.exec(line);
+        if (prefix) recipePrefix = prefix[1] || '\t';
+      }
+      if (!next && (line[0] === '\t' || line[0] === recipePrefix)) next = 'keep';
+      else ({ text, next } = scanMakefileLine(line, state));
+    }
+    output.push(text, parts[index + 1] ?? '');
+    if (!makefileLineContinues(line)) next = '';
+  }
+  return output.join('');
+}
+
 export function stripComments(code,language='generic'){
   if(typeof code!=='string'||code.length===0)return code;
   const profile=resolveLanguage(language),output=[];
+  if(profile.makefile)return stripMakefile(code);
   const lineTerminator=profile.unicodeLineTerminators?/[\r\n\u2028\u2029]/:/[\r\n]/;
   const shellHeredocs = profile === profiles.shell ? [] : null;
   let arithmeticDepth = 0;
