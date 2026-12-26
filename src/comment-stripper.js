@@ -693,6 +693,18 @@ function consumeElixirSigil(source, start) {
 
 function appendLineBreaks(source,start,end,output,unicode=false){const removed=source.slice(start,end);const pattern=unicode?/\r\n|\r|\n|\u2028|\u2029/g:/\r\n|\r|\n/g;const breaks=removed.match(pattern);if(breaks)output.push(breaks.join(''));}
 function matchesLineMarker(source,index,markers){for(const marker of markers.slice().sort((a,b)=>b.length-a.length))if(source.startsWith(marker,index))return marker;return'';}
+function isContinuedPropertiesLine(source, lineStart) {
+  if (lineStart <= 0) return false;
+  let index = lineStart - 1;
+  if (source[index] === '\n' && source[index - 1] === '\r') index -= 1;
+  if (source[index] === '\r' || source[index] === '\n') index -= 1;
+  let backslashes = 0;
+  while (index >= 0 && source[index] === '\\') {
+    backslashes += 1;
+    index -= 1;
+  }
+  return backslashes % 2 === 1;
+}
 function consumeRegex(source, start, requireClose = false) {
   let i = start + 1;
   let inClass = false;
@@ -1351,7 +1363,7 @@ export function stripComments(code,language='generic'){
   let mysqlDollars = false;
   let customValueEnd = -1;
   const blockState = { chunk: 0, blocks: [], declarationBlocks: 0, interpolation: 0, parens: 0, mapKeys: profile.mapKeys, prelude: "", quote: "", escape: false, opaque: new Set(), quotes: profile.strings || [], ruleList: ruleListAtRules[profile.name] || null };
-  const tripleStrings=profile.triple?['"""',"'''"]:[];
+  const tripleStrings=profile.graphqlBlockStrings?['"""']:profile.triple?['"""',"'''"]:[];
   const isJsxProfile = profile === profiles.javascript || profile === profiles.typescript;
   const jsxTags = [];
   const jsxExpressions = [];
@@ -1645,6 +1657,7 @@ export function stripComments(code,language='generic'){
     if (lineMarker && profile.wholeLineComments) {
       const lineStart = Math.max(code.lastIndexOf('\n', i - 1), code.lastIndexOf('\r', i - 1)) + 1;
       if (!/^[ \t]*$/.test(code.slice(lineStart, i))) lineMarker = '';
+      if (lineMarker && profile.continuationAwareWholeLineComments && isContinuedPropertiesLine(code, lineStart)) lineMarker = '';
     }
     if(lineMarker){let end=i+lineMarker.length;while(end<code.length&&!lineTerminator.test(code[end]))end+=1;i=end;continue;}
     if(profile.keywordLine){const keyword=profile.keywordLine.find(item=>keywordCommentStart(code,i,item));if(keyword){let end=i+keyword.length;while(end<code.length&&!/\r|\n/.test(code[end]))end+=1;i=end;continue;}}

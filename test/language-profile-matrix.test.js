@@ -62,3 +62,10 @@ test('INI strips full-line comments but preserves inline markers and quoted valu
   const expected = '\r\n[items]\r\nkey = value#literal\r\ninline = value ; literal\r\n  \r\nenabled = true\r\n';
   assert.equal(stripComments(source, 'ini'), expected);
 });
+
+
+test('Java properties full-line comments respect line continuation', () => {
+  const source = 'key=value\\\n  # continued value\n# actual comment\nnext=value\n';
+  const expected = 'key=value\\\n  # continued value\n\nnext=value\n';
+  assert.equal(stripComments(source, 'properties'), expected);
+});
