@@ -38,6 +38,17 @@ test('Python imports and typed JavaScript modules retain their profiles', () => 
 });
 
 
+test('TypeScript module filenames use the TypeScript profile', () => {
+  for (const name of ['app.ts', 'App.tsx', 'src/index.mts', 'config\\vite.CTS', 'types.d.mts']) {
+    assert.equal(detectLanguageByFilename(name), 'typescript', name);
+  }
+
+  const source = "const url: string = 'https://example.test//keep'; // remove\nconst text = `/* keep */ ${name /* remove */}`;";
+  const expected = "const url: string = 'https://example.test//keep'; \nconst text = `/* keep */ ${name }`;";
+  for (const alias of ['typescript', 'mts', 'cts']) assert.equal(stripComments(source, alias), expected, alias);
+});
+
+
 test('INI and CMake filenames resolve to their dedicated profiles', () => {
   assert.equal(detectLanguageByFilename('settings.ini'), 'ini');
   assert.equal(detectLanguageByFilename('app/config.CFG'), 'ini');
