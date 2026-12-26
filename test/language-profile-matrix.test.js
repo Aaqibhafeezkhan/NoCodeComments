@@ -32,8 +32,8 @@ test('every registered language profile has a representative delimiter regressio
     if(marker) {
       const keyword=marker==='REM';
       if(profile.wholeLineComments) {
-        const source=keyword?'before\\nREM fixture\\nafter = \"https://example.test//keep\"':`before\\n${marker} fixture\\nafter = \"https://example.test//keep\"`;
-        const expected=keyword?'before\\n\\nafter = \"https://example.test//keep\"':`before\\n\\nafter = \"https://example.test//keep\"`;
+        const source=keyword?'before\nREM fixture\nafter = \"https://example.test//keep\"':`before\n${marker} fixture\nafter = \"https://example.test//keep\"`;
+        const expected=keyword?'before\n\nafter = \"https://example.test//keep\"':`before\n\nafter = \"https://example.test//keep\"`;
         assert.equal(stripComments(source,id),expected,`Unexpected whole-line comment behavior for ${profile.name}`);
         continue;
       }
