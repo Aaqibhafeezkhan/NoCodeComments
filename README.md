@@ -59,6 +59,7 @@ cat input.js | node bin/nocodecomments.js --language javascript
 node bin/nocodecomments.js --dir ./src --output-dir ./stripped --include '**/*.js' --exclude '**/*.generated.js'
 node bin/nocodecomments.js --dry-run --dir ./src --output-dir ./stripped
 node bin/nocodecomments.js --check --dir ./src
+node bin/nocodecomments.js --check --json --dir ./src
 node bin/nocodecomments.js --in-place input.js
 ```
 
@@ -75,6 +76,23 @@ An optional versioned `.nocodecomments.json` config supports `language`, `includ
 Use `--check` in CI to compare a file, a directory or stdin with the stripped result. It reports each input that would change on stderr and writes no files or transformed source. Directory checks use the same filters and don't require `--output-dir`. Use `--check` separately from `--dry-run` and `--in-place`.
 
 Exit codes: `0` success (clean in check mode), `1` at least one input would change under `--check`, `2` invalid arguments or config, `3` file or directory I/O failure, and `4` transformation failure. Errors take precedence over changes.
+
+Add `--json` for a summary a CI job can read. It works in every processing mode and changes neither the exit code nor the files written.
+
+```json
+{
+  "version": 1,
+  "checkedFiles": ["a.js", "b.js"],
+  "changedFiles": ["b.js"],
+  "skippedFiles": ["notes.txt"],
+  "errors": [{ "file": "bad.js", "type": "io", "message": "Refusing binary file: ..." }],
+  "exitCode": 3
+}
+```
+
+`checkedFiles` lists the files read without an error, and `changedFiles` those of them whose comments were stripped or would be. `skippedFiles` lists the files a directory scan passed over: filtered out, ignored or of an unsupported type. Paths are relative to `--dir`; a single file is named as you typed it, and stdin is `stdin` or the `--filename` value. An error's `type` is `arguments`, `io` or `processing`, matching exit codes `2`, `3` and `4`, and its `file` is `null` for invalid arguments or config. When the scan of `--dir` itself fails, `file` is the directory you typed and the lists hold the files reached before that.
+
+The summary goes to stdout and the usual messages stay on stderr. When stdout carries the source stripped from stdin, the summary goes to stderr in place of those messages. If the options cannot be read, no source is written and the summary goes to stdout.
 
 ## How it works
 
