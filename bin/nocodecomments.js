@@ -12,6 +12,7 @@ Usage:
   nocodecomments [options] [input-file]
   nocodecomments --dir <source-dir> --output-dir <destination-dir> [options]
   nocodecomments --check --dir <source-dir> [options]
+  nocodecomments --report --dir <source-dir> [options]
   nocodecomments < input.js
 
 Options:
@@ -28,6 +29,7 @@ Options:
       --in-place              Replace one input file after creating a .bak backup
       --dry-run               Report planned files without writing output
       --check                 Exit 1 if stripping would change any input (read-only)
+      --report                With --dir, list which files are selected and why others are not
       --fail-on-empty         With --check --dir, exit 1 if no supported files are checked
       --json                  Print a JSON summary of the run (see the README)
   -h, --help                  Show this help
@@ -51,6 +53,7 @@ function parseArgs(argv) {
     }
     if (arg==='--check') { options.check=true; continue; }
     if (arg==='--fail-on-empty') { options.failOnEmpty=true; continue; }
+    if (arg==='--report') { options.report=true; continue; }
     if (arg==='--json') { options.json=true; continue; }
     if (arg==='--dry-run') { options.dryRun=true; continue; }
     if (arg==='--in-place') { options.inPlace=true; continue; }
@@ -67,6 +70,11 @@ function parseArgs(argv) {
   if (options.filename && (options.input || options.dir)) throw new Error('--filename is only for stdin');
   if (options.check && (options.dryRun || options.inPlace)) {
     throw new Error('--check cannot be combined with --dry-run or --in-place');
+  }
+  if (options.report) {
+    if (!options.dir) throw new Error('--report requires --dir');
+    const conflict=Object.entries({ '--check':options.check, '--dry-run':options.dryRun, '--in-place':options.inPlace, '--json':options.json, '--output':options.output, '--output-dir':options.outputDir, 'an input file':options.input }).find(([,set])=>set);
+    if (conflict) throw new Error(`--report cannot be combined with ${conflict[0]}`);
   }
   if (options.failOnEmpty && !(options.check && options.dir)) {
     throw new Error('--fail-on-empty requires --check with --dir');
@@ -137,12 +145,12 @@ function mergeOptions(cli, config) {
   return merged;
 }
 
-async function walk(root, current=root, results=[]) {
+async function walk(root, current=root, results=[], symlinks=[]) {
   const entries=await readdir(current,{withFileTypes:true});
   for(const entry of entries) {
     const full=join(current,entry.name);
-    if(entry.isSymbolicLink()) continue;
-    if(entry.isDirectory()) await walk(root,full,results);
+    if(entry.isSymbolicLink()) { symlinks.push(full); continue; }
+    if(entry.isDirectory()) await walk(root,full,results,symlinks);
     else if(entry.isFile()) results.push(full);
   }
   return results;
@@ -154,15 +162,16 @@ async function readIgnoreRules(root, filePath, ignoreName) {
   let current=root, rules=[];
   for(const part of [...parts,basename(filePath)]) {
     const ignorePath=join(current,ignoreName);
-    try { const text=await readFile(ignorePath,'utf8'); rules.push({base:current,text}); } catch(error) { if(error.code!=='ENOENT') throw error; }
+    try { const text=await readFile(ignorePath,'utf8'); rules.push({base:current,path:ignorePath,text}); } catch(error) { if(error.code!=='ENOENT') throw error; }
     current=join(current,part);
   }
   return rules;
 }
 
-function isIgnoredByRules(file, root, rules) {
+// Returns the path of the ignore file that excludes `file`, or null.
+function ignoredBy(file, root, rules) {
   const relativePath = relative(root, file).split(sep).join('/');
-  let ignored = false;
+  let ignored = null;
   for (const rule of rules) {
     const base = relative(root, rule.base).split(sep).join('/');
     const scoped = base ? relativePath.slice(base.length).replace(/^\//, '') : relativePath;
@@ -175,7 +184,7 @@ function isIgnoredByRules(file, root, rules) {
       const matched = globRegex(pathPattern).test(scoped)
         || (!candidate.includes('/') && globRegex(candidate).test(basename(file)))
         || (isDirectory && (scoped.startsWith(candidate + '/') || scoped.includes('/' + candidate + '/')));
-      if (matched) ignored = !negate;
+      if (matched) ignored = negate ? null : rule.path;
     }
   }
   return ignored;
@@ -242,14 +251,40 @@ function createReport() {
   };
 }
 
-async function isSkipped(file, relativePath, root, language, options) {
-  if(options.include.length&&!matchesAny(relativePath,options.include)) return true;
-  if(matchesAny(relativePath,options.exclude)) return true;
+// Returns why a directory scan passes over a file, or null when it is selected.
+async function exclusionReason(file, relativePath, root, language, options) {
+  if(options.include.length&&!matchesAny(relativePath,options.include)) return 'does not match --include';
+  const excluded=options.exclude.find(pattern=>matchesAny(relativePath,[pattern]));
+  if(excluded!==undefined) return `matches --exclude ${excluded}`;
   const rules=await readIgnoreRules(root,file,options.ignoreFile);
-  if(isIgnoredByRules(file,root,rules)) return true;
+  const ignoreFile=ignoredBy(file,root,rules);
+  if(ignoreFile) return `ignored by ${relativeName(root,ignoreFile)}`;
   // Detect dotenv for explicit files without adding secrets to bulk output by default.
-  if(!options.language&&language==='dotenv') return true;
-  return language==='generic';
+  if(!options.language&&language==='dotenv') return 'dotenv files need --language dotenv';
+  return language==='generic'?'unsupported file type':null;
+}
+
+function relativeName(root, file) {
+  return relative(root,file).split(sep).join('/');
+}
+
+// Lists each file of a directory once, in path order. It reads ignore files, never the sources.
+async function reportSelection(root, options) {
+  const symlinks=[];
+  const rows=[];
+  for(const file of await walk(root,root,[],symlinks)) {
+    const name=relativeName(root,file);
+    const language=options.language||detectLanguageByFilename(file);
+    rows.push({ name, language, reason:await exclusionReason(file,name,root,language,options) });
+  }
+  for(const link of symlinks) rows.push({ name:relativeName(root,link), reason:'symbolic link' });
+  rows.sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0);
+  for(const {name,language,reason} of rows) {
+    process.stdout.write(reason?`excluded\t${name}\t${reason}\n`:`selected\t${name}\t${language}\n`);
+  }
+  const selected=rows.filter(row=>!row.reason).length;
+  process.stderr.write(`Selected: ${selected}, excluded: ${rows.length-selected}\n`);
+  return EXIT.success;
 }
 
 async function processFile(input, output, options, report, name) {
@@ -322,6 +357,7 @@ async function run(report) {
   try {
     if(options.inPlace&&(options.dir||options.output||!options.input)) throw new Error('--in-place requires exactly one input file and cannot be combined with --dir or --output');
     if(options.dir) {
+      if(options.report) return await reportSelection(resolve(options.dir),options);
       if(!options.check&&!options.outputDir) throw new Error('--output-dir is required with --dir');
       const sourceRoot=resolve(options.dir), destinationRoot=options.outputDir?resolve(options.outputDir):null;
       if (destinationRoot && (destinationRoot === sourceRoot || destinationRoot.startsWith(sourceRoot + sep))) {
@@ -331,9 +367,9 @@ async function run(report) {
       let exitCode=EXIT.success;
       let processed=0, failed=0;
       for(const file of paths) {
-        const relativePath=relative(sourceRoot,file).split(sep).join('/');
+        const relativePath=relativeName(sourceRoot,file);
         const language=options.language||detectLanguageByFilename(file);
-        if(await isSkipped(file,relativePath,sourceRoot,language,options)) {
+        if(await exclusionReason(file,relativePath,sourceRoot,language,options)) {
           report.skipped(relativePath);
           continue;
         }
