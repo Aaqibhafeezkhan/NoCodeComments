@@ -38,7 +38,7 @@ const profiles = {
   sql:{name:'SQL',extensions:['sql'],line:['--'],block:[['/*','*/']],strings:['"',"'"],dollarQuotes:true},
   plsql:{name:'PL/SQL',extensions:['pls','pkb','pks'],line:['--'],block:[['/*','*/']],strings:['"',"'"]},
   lua:{name:'Lua',extensions:['lua'],line:['--'],block:[['--[[',']]']],strings:['"',"'"],triple:true},
-  haskell:{nestedBlock:'{-',name:'Haskell',extensions:['hs','lhs'],line:['--'],block:[['{-','-}']],strings:['"',"'"]},
+  haskell:{nestedBlock:'{-',name:'Haskell',haskellPragmas:true,extensions:['hs','lhs'],line:['--'],block:[['{-','-}']],strings:['"',"'"]},
   julia:{nestedBlock:'#=',name:'Julia',extensions:['jl'],line:['#'],block:[['#=','=#']],strings:['"',"'"],triple:true},
   nim:{nestedBlock:'#[',name:'Nim',extensions:['nim'],line:['#'],block:[['#[',']#']],strings:['"',"'"]},
   matlab:{name:'MATLAB',extensions:['m'],line:['%'],block:[['%{','%}']],strings:['"',"'"]},

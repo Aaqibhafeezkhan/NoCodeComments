@@ -36,6 +36,10 @@ The canonical profile list lives in \`src/languages.js\`. Tests identify a repre
 
 Files ending in `.lisp`, `.lsp` or `.cl` select the Common Lisp profile. `#|` opens a comment only at the start of a token, because in `a#|b|` it is part of the symbol. An unclosed block comment leaves the remaining input untouched. Forms disabled with `#+(or)` or `#-(and)` are code, and stay. The Lisp/Scheme profile, used for `.clj`, `.cljs` and `.scm`, only removes `;` comments.
 
+## Haskell pragmas
+
+The Haskell profile keeps compiler pragmas such as `{-# LANGUAGE OverloadedStrings #-}`, `{-# OPTIONS_GHC -Wall #-}` and `{-# INLINE f #-}` unchanged. It knows the pragmas in the [GHC user's guide](https://downloads.haskell.org/ghc/latest/docs/users_guide/exts/pragmas.html), in any letter case. A block with another name, or one that does not end in `#-}`, is an ordinary comment and is removed.
+
 ## COBOL fixed-format comments
 
 Files ending in `.cob` or `.cbl` select the COBOL profile, which removes inline `*>` comments only. Fixed-format handling is opt-in: pass `--language cobol-fixed` (or `stripComments(code, 'cobol-fixed')`) for fixed-format source with a six-column sequence area and indicator column 7. A `*` or `/` in column 7 marks the whole line as a comment record (`/` also denotes a page eject) and the record is removed; sequence and indicator columns of non-comment records, blank lines, and inline `*>` comments inside code areas are preserved. Lines whose indicator column holds anything else are preserved unchanged rather than guessed at, and free-format COBOL is never affected.
