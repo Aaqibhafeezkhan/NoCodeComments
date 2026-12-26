@@ -613,7 +613,14 @@ function lastSignificant(output) {
   }
   return '';
 }
-function consumeBlockComment(source,start,opening,closing,nested=false){let i=start+opening.length;let depth=1;while(i<source.length){if(nested&&source.startsWith(opening,i)){depth+=1;i+=opening.length;continue;}if(source.startsWith(closing,i)){depth-=1;i+=closing.length;if(depth===0)return i;continue;}i+=1;}return source.length;}
+function consumeBlockComment(source,start,opening,closing,nested=false,unterminatedEnd=source.length){let i=start+opening.length;let depth=1;while(i<source.length){if(nested&&source.startsWith(opening,i)){depth+=1;i+=opening.length;continue;}if(source.startsWith(closing,i)){depth-=1;i+=closing.length;if(depth===0)return i;continue;}i+=1;}return unterminatedEnd;}
+
+// `#|` only opens a comment at the start of a Common Lisp token. In `a#|b|`, the `#`
+// belongs to the symbol and `|b|` is its quoted part.
+function startsCommonLispComment(source, start, previousCommentEnd) {
+  return source.startsWith('#|', start)
+    && (start === 0 || start === previousCommentEnd || /[\s()'"`,;]/.test(source[start - 1]));
+}
 
 
 function consumeBracketArgument(source, start, comment = false) {
@@ -1369,8 +1376,33 @@ export function stripComments(code,language='generic'){
   const jsxExpressions = [];
   const jsxTagSlashes = new Set();
   let jsxTagEnd = -1;
+  let commonLispCommentEnd = -1;
   let i=0;
   while(i<code.length){
+    if (profile.commonLisp) {
+      // Characters such as #\; and escapes such as \| are not delimiters.
+      const escape = code.startsWith('#\\', i) ? 3 : code[i] === '\\' ? 2 : 0;
+      if (escape) {
+        output.push(code.slice(i, i + escape));
+        i += escape;
+        continue;
+      }
+      if (startsCommonLispComment(code, i, commonLispCommentEnd)) {
+        const end = consumeBlockComment(code, i, '#|', '|#', true, -1);
+        if (end === -1) {
+          output.push(code.slice(i));
+          break;
+        }
+        appendLineBreaks(code, i, end, output);
+        i = commonLispCommentEnd = end;
+        continue;
+      }
+      if (code.startsWith('#|', i)) {
+        output.push('#');
+        i += 1;
+        continue;
+      }
+    }
     if (isJsxProfile && jsxTagEnd !== -1 && i >= jsxTagEnd) jsxTagEnd = -1;
     if (profile.cmake && code.startsWith('#[', i)) {
       const end = consumeBracketArgument(code, i, true);
