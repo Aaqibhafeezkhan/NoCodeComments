@@ -1448,6 +1448,34 @@ function stripMakefile(source) {
   return output.join('');
 }
 
+// Go reserves "//go:" for its tools. No space may follow the slashes.
+const goDirective = /^\/\/go:[a-z][a-z0-9_]*(?!\S)/;
+const goBuildLine = /^\/\/\s*\+build(?!\S)/;
+
+// Go reads "+build" lines only at the top of the file, among line comments, and above a blank
+// line. Returns the end of the last such blank line. Keeping a later "+build" line could turn
+// it on, since the comments around it go away.
+function goBuildLinesEnd(source) {
+  let end = 0;
+  for (let start = 0; start < source.length;) {
+    const newline = source.indexOf('\n', start);
+    const next = newline === -1 ? source.length : newline + 1;
+    const line = source.slice(start, next).trim();
+    if (!line) end = next;
+    else if (!line.startsWith('//')) break;
+    start = next;
+  }
+  return end;
+}
+
+function isGoDirective(source, start, end, buildLinesEnd) {
+  const lineStart = source.lastIndexOf('\n', start - 1) + 1;
+  // \s also matches the byte order mark, which Go skips.
+  if (/\S/.test(source.slice(lineStart, start))) return false;
+  const comment = source.slice(start, end);
+  return goDirective.test(comment) || (start < buildLinesEnd && goBuildLine.test(comment));
+}
+
 export function stripComments(code,language='generic'){
   if(typeof code!=='string'||code.length===0)return code;
   const profile=resolveLanguage(language),output=[];
@@ -1465,6 +1493,7 @@ export function stripComments(code,language='generic'){
   const jsxTagSlashes = new Set();
   let jsxTagEnd = -1;
   let commonLispCommentEnd = -1;
+  const goBuildEnd = profile.goDirectives ? goBuildLinesEnd(code) : 0;
   let i=0;
   while(i<code.length){
     if (profile.commonLisp) {
@@ -1791,7 +1820,7 @@ export function stripComments(code,language='generic'){
       if (!/^[ \t]*$/.test(code.slice(lineStart, i))) lineMarker = '';
       if (lineMarker && profile.continuationAwareWholeLineComments && isContinuedPropertiesLine(code, lineStart)) lineMarker = '';
     }
-    if(lineMarker){let end=i+lineMarker.length;while(end<code.length&&!lineTerminator.test(code[end]))end+=1;i=end;continue;}
+    if(lineMarker){let end=i+lineMarker.length;while(end<code.length&&!lineTerminator.test(code[end]))end+=1;if(profile.goDirectives&&isGoDirective(code,i,end,goBuildEnd))output.push(code.slice(i,end));i=end;continue;}
     if(profile.keywordLine){const keyword=profile.keywordLine.find(item=>keywordCommentStart(code,i,item));if(keyword){let end=i+keyword.length;while(end<code.length&&!/\r|\n/.test(code[end]))end+=1;i=end;continue;}}
     output.push(code[i]);i+=1;
   }

@@ -100,6 +100,8 @@ The reusable transformation function is `stripComments(code, language)` in [src/
 
 The `dotenv` profile recognizes `.env` and names such as `.env.production`. It removes full-line comments and trailing comments after quoted values or whitespace. In bare values, it keeps attached hashes such as `URL=https://example.test/#intro`. It never expands variables. To avoid copying secrets, directory scans skip automatically detected dotenv files. To process them explicitly, use `--language dotenv --include '**/.env*'` with your directory options.
 
+The `go` profile keeps lines that instruct the Go tools: `//go:` directives such as `//go:build` and `//go:embed`, and `// +build` lines where Go reads them. It removes every other comment, including `//line`, `//export` and the C code above `import "C"`.
+
 The scanner is lexical, not a full parser or AST transformer. It does not compile, execute or guarantee syntactic validity of transformed code. Language dialects and context-sensitive grammar can require more sophisticated parsing. See [Java and C# string handling](docs/java-csharp-string-handling.md) for the supported literal forms and interpolation limitations. Unknown languages use a best-effort generic profile; select the language explicitly when accuracy matters.
 
 See [Phase 0 parser baseline](docs/phase-0-parser-cli-baseline.md) for the supported behavior and limitations. The original implementation remains available in [legacy/](legacy/).
