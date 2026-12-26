@@ -57,6 +57,7 @@ const profiles = {
   batch:{name:'Batch',extensions:['bat','cmd'],line:['::'],block:[],strings:['"'],keywordLine:['REM']},
   assembly:{name:'Assembly',extensions:['asm','s'],line:[';','#'],block:[],strings:['"',"'"]},
   cobol:{name:'COBOL',extensions:['cob','cbl'],line:['*>'],block:[],strings:['"',"'"]},
+  'cobol-fixed':{name:'COBOL (fixed-format)',extensions:['cob','cbl'],line:['*>'],block:[],strings:['"',"'"],fixedFormat:{indicatorColumn:6,markers:['*','/']}},
   generic:{name:'Generic',extensions:[],line:['//','#','--',';'],block:[['/*','*/'],['<!--','-->']],strings:['"',"'"]}
 };
 const aliases={gitignore:'gitignore',properties:'properties',graphql:'graphql',gql:'graphql',editorconfig:'editorconfig',ini:'ini',cfg:'ini',cmake:'cmake',mk:'makefile',js:'javascript',jsx:'javascript',mjs:'javascript',cjs:'javascript',ts:'typescript',tsx:'typescript',mts:'typescript',cts:'typescript',html:'html',htm:'html',xml:'xml',py:'python',rb:'ruby',sh:'shell',bash:'shell',zsh:'shell',yml:'yaml',yaml:'yaml',ps1:'powershell',sql:'sql',cpp:'cpp',cxx:'cpp',cc:'cpp',hpp:'cpp',cu:'cpp',cuh:'cpp',cs:'csharp',rs:'rust',kt:'kotlin',kts:'kotlin',go:'go',swift:'swift',php:'php',scss:'scss',less:'less',m:'matlab',jl:'julia',nim:'nim'};
