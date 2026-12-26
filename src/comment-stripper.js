@@ -1767,6 +1767,18 @@ export function stripComments(code,language='generic'){
       i += 2;
       continue;
     }
+    if (profile.fixedFormat && (i === 0 || code[i - 1] === '\n' || code[i - 1] === '\r')) {
+      const indicator = code[i + profile.fixedFormat.indicatorColumn];
+      if (indicator && profile.fixedFormat.markers.includes(indicator)) {
+        // Fixed-format comment record: '*' or '/' in the indicator column
+        // (column 7) marks the whole line as a comment. Drop the record,
+        // keep the line break so record sequence stays stable.
+        let end = i;
+        while (end < code.length && !lineTerminator.test(code[end])) end += 1;
+        i = end;
+        continue;
+      }
+    }
     let matched=false;
     for(const [opening,closing] of profile.block.slice().sort((a,b)=>b[0].length-a[0].length)){
       if(!code.startsWith(opening,i))continue;
