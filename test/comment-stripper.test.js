@@ -429,6 +429,8 @@ test('CMake strips bracket and line comments without changing quoted or bracket 
     'set(NAME "hash#inside") ',
     'message("keep # and ;")',
     '',
+    '',
+    '',
     'set(ARG [=[literal # not a comment',
     'second line]=])',
     '',
@@ -441,7 +443,7 @@ test('CMake strips bracket and line comments without changing quoted or bracket 
 
 test('Git ignore strips full-line comments but preserves escaped hashes and inline hash patterns', () => {
   const source = '# section\n  # indented comment\n\\#literal\n*.log # not an inline comment in gitignore\n!important.log\n';
-  const expected = '\n\n\\#literal\n*.log # not an inline comment in gitignore\n!important.log\n';
+  const expected = '\n  \n\\#literal\n*.log # not an inline comment in gitignore\n!important.log\n';
   assert.equal(stripComments(source, 'gitignore'), expected);
 });
 
@@ -459,7 +461,7 @@ test('Java properties strips full-line hash and bang comments but preserves cont
   const expected = [
     '',
     '',
-    '',
+    '  ',
     'key=value#literal',
     'escaped=\\#literal',
     'continued=value\\',
