@@ -32,6 +32,17 @@ The canonical profile list lives in \`src/languages.js\`. Tests identify a repre
 - A `#` inside `$(...)` or `${...}`; GNU make before 4.3 starts a comment there.
 - A line with a comment directly after an even number of backslashes, such as `path\\# note`.
 
+## Python directives
+
+The Python profile keeps these comments, with their codes, because tools act on them:
+
+- `# type: ignore` and `# type: ignore[code]`
+- `# noqa`, `# noqa: E501, W291`, and the file-level `# ruff: noqa` and `# flake8: noqa`
+- `# pragma: no cover` and `# pragma: no branch`
+- `# fmt: off`, `# fmt: on` and `# fmt: skip`, when nothing else follows them
+
+They count at the start of a comment and after another `#` in it. Other text in the comment is removed, so `# noqa: E501 long URL` becomes `# noqa: E501`. All other comments are removed, including those for other tools.
+
 ## Common Lisp comments
 
 Files ending in `.lisp`, `.lsp` or `.cl` select the Common Lisp profile. `#|` opens a comment only at the start of a token, because in `a#|b|` it is part of the symbol. An unclosed block comment leaves the remaining input untouched. Forms disabled with `#+(or)` or `#-(and)` are code, and stay. The Lisp/Scheme profile, used for `.clj`, `.cljs` and `.scm`, only removes `;` comments.
