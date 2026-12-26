@@ -19,10 +19,12 @@ const profiles = {
   html:{name:'HTML',extensions:['html','htm','xhtml'],line:[],block:[['<!--','-->']],strings:['"',"'"]},
   xml:{name:'XML',extensions:['xml','xsd','xsl','svg'],line:[],block:[['<!--','-->']],strings:['"',"'"]},
   python:{name:'Python',extensions:['py','pyw'],line:['#'],block:[],strings:['"',"'"],triple:true},
-  ruby:{name:'Ruby',extensions:['rb','rake','gemspec'],line:['#'],block:[['=begin','=end']],strings:['"',"'"]},
+  ruby:{name:'Ruby',rubyPercentLiterals:true,extensions:['rb','rake','gemspec'],line:['#'],block:[['=begin','=end']],strings:['"',"'"]},
   perl:{name:'Perl',extensions:['pl','pm'],line:['#'],block:[],strings:['"',"'"],regex:true},
   r:{name:'R',extensions:['r','rmd'],line:['#'],block:[],strings:['"',"'"]},
   dotenv:{name:'Dotenv',extensions:['env'],line:['#'],block:[],strings:['"',"'"]},
+  ini:{name:'INI',extensions:['ini','cfg'],line:['#',';'],block:[],strings:['"',"'"],wholeLineComments:true},
+  cmake:{name:'CMake',cmake:true,extensions:['cmake'],line:['#'],block:[],strings:['"']},
   shell:{name:'Shell',extensions:['sh','bash','zsh','fish','ksh'],line:['#'],block:[],strings:['"',"'"]},
   powershell:{name:'PowerShell',powerShellHereStrings:true,extensions:['ps1','psm1','psd1'],line:['#'],block:[['<#','#>']],strings:['"',"'"]},
   yaml:{name:'YAML',yamlBlockScalars:true,extensions:['yml','yaml'],line:['#'],block:[],strings:['"',"'"]},
@@ -38,7 +40,7 @@ const profiles = {
   fortran:{name:'Fortran',extensions:['f','f90','f95','f03','f08'],line:['!'],block:[],strings:['"',"'"]},
   lisp:{name:'Lisp/Scheme',extensions:['lisp','lsp','cl','clj','cljs','scm'],line:[';'],block:[],strings:['"']},
   erlang:{name:'Erlang',extensions:['erl','hrl'],line:['%'],block:[],strings:['"',"'"]},
-  elixir:{name:'Elixir',extensions:['ex','exs'],line:['#'],block:[],strings:['"',"'"]},
+  elixir:{name:'Elixir',elixirSigils:true,extensions:['ex','exs'],line:['#'],block:[],strings:['"',"'"]},
   prolog:{name:'Prolog',extensions:['pro','plg'],line:['%'],block:[['/*','*/']],strings:['"',"'"]},
   pascal:{name:'Pascal',extensions:['pas','pp','inc'],line:['//'],block:[['{','}'],['(*','*)']],strings:['"',"'"]},
   d:{nestedBlock:'/+',name:'D',extensions:['d'],line:['//'],block:[['/*','*/'],['/+','+/']],strings:['"',"'"]},
@@ -51,10 +53,10 @@ const profiles = {
   cobol:{name:'COBOL',extensions:['cob','cbl'],line:['*>'],block:[],strings:['"',"'"]},
   generic:{name:'Generic',extensions:[],line:['//','#','--',';'],block:[['/*','*/'],['<!--','-->']],strings:['"',"'"]}
 };
-const aliases={js:'javascript',jsx:'javascript',mjs:'javascript',cjs:'javascript',ts:'typescript',tsx:'typescript',html:'html',htm:'html',xml:'xml',py:'python',rb:'ruby',sh:'shell',bash:'shell',zsh:'shell',yml:'yaml',yaml:'yaml',ps1:'powershell',sql:'sql',cpp:'cpp',cxx:'cpp',cc:'cpp',hpp:'cpp',cs:'csharp',rs:'rust',kt:'kotlin',kts:'kotlin',go:'go',swift:'swift',php:'php',scss:'scss',less:'less',m:'matlab',jl:'julia',nim:'nim'};
+const aliases={ini:'ini',cfg:'ini',cmake:'cmake',js:'javascript',jsx:'javascript',mjs:'javascript',cjs:'javascript',ts:'typescript',tsx:'typescript',html:'html',htm:'html',xml:'xml',py:'python',rb:'ruby',sh:'shell',bash:'shell',zsh:'shell',yml:'yaml',yaml:'yaml',ps1:'powershell',sql:'sql',cpp:'cpp',cxx:'cpp',cc:'cpp',hpp:'cpp',cs:'csharp',rs:'rust',kt:'kotlin',kts:'kotlin',go:'go',swift:'swift',php:'php',scss:'scss',less:'less',m:'matlab',jl:'julia',nim:'nim'};
 export function getProfiles(){return Object.entries(profiles).map(([id,p])=>({id,name:p.name}));}
 export function resolveLanguage(language){if(!language)return profiles.generic;const key=aliases[language.toLowerCase()]||language.toLowerCase();return profiles[key]||profiles.generic;}
-export function detectLanguageByFilename(filename=''){const normalized=filename.toLowerCase().replaceAll('\\','/');const basename=normalized.split('/').pop();if(basename==='dockerfile'||basename.startsWith('dockerfile.'))return'dockerfile';if(basename==='makefile')return'shell';if(basename.startsWith('.env.'))return'dotenv';const extension=basename.includes('.')?basename.split('.').pop():'';if(aliases[extension])return aliases[extension];const direct=Object.entries(profiles).find(([,p])=>p.extensions.includes(extension));return direct?.[0]||'generic';}
+export function detectLanguageByFilename(filename=''){const normalized=filename.toLowerCase().replaceAll('\\','/');const basename=normalized.split('/').pop();if(basename==='dockerfile'||basename.startsWith('dockerfile.'))return'dockerfile';if(basename==='makefile')return'shell';if(basename==='cmakelists.txt')return'cmake';if(basename.startsWith('.env.'))return'dotenv';const extension=basename.includes('.')?basename.split('.').pop():'';if(aliases[extension])return aliases[extension];const direct=Object.entries(profiles).find(([,p])=>p.extensions.includes(extension));return direct?.[0]||'generic';}
 export function detectLanguageByContent(code){
   const s=code.slice(0,12000);
   if(/^\s*(<\?xml|<!DOCTYPE|<html\b)/i.test(s))return'html';

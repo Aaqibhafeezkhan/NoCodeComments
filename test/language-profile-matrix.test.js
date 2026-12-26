@@ -31,6 +31,12 @@ test('every registered language profile has a representative delimiter regressio
     const marker=profile.line.find(value=>value!=="'")||profile.keywordLine?.[0];
     if(marker) {
       const keyword=marker==='REM';
+      if(profile.wholeLineComments) {
+        const source=keyword?'before\\nREM fixture\\nafter = \"https://example.test//keep\"':`before\\n${marker} fixture\\nafter = \"https://example.test//keep\"`;
+        const expected=keyword?'before\\n\\nafter = \"https://example.test//keep\"':`before\\n\\nafter = \"https://example.test//keep\"`;
+        assert.equal(stripComments(source,id),expected,`Unexpected whole-line comment behavior for ${profile.name}`);
+        continue;
+      }
       const source=keyword?'before\nREM fixture\nafter = "https://example.test//keep"':`before ${marker} fixture\nafter = "https://example.test//keep"`;
       const expected=keyword?'before\n\nafter = "https://example.test//keep"':'before \nafter = "https://example.test//keep"';
       assert.equal(stripComments(source,id),expected,`Unexpected line-comment behavior for ${profile.name}`);
@@ -48,4 +54,11 @@ test('SCSS and Less strip // comments while CSS leaves them alone', () => {
   assert.equal(stripComments(source, 'scss'), 'a { background: url(//cdn.example.test/x.png); } \nb { color: red; }');
   assert.equal(stripComments(source, 'less'), 'a { background: url(//cdn.example.test/x.png); } \nb { color: red; }');
   assert.equal(stripComments(source, 'css'), source);
+});
+
+
+test('INI strips full-line comments but preserves inline markers and quoted values', () => {
+  const source = '; section\r\n[items]\r\nkey = value#literal\r\ninline = value ; literal\r\n  # note\r\nenabled = true\r\n';
+  const expected = '\r\n[items]\r\nkey = value#literal\r\ninline = value ; literal\r\n  \r\nenabled = true\r\n';
+  assert.equal(stripComments(source, 'ini'), expected);
 });
