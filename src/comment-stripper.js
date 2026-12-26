@@ -614,6 +614,83 @@ function lastSignificant(output) {
   return '';
 }
 function consumeBlockComment(source,start,opening,closing,nested=false){let i=start+opening.length;let depth=1;while(i<source.length){if(nested&&source.startsWith(opening,i)){depth+=1;i+=opening.length;continue;}if(source.startsWith(closing,i)){depth-=1;i+=closing.length;if(depth===0)return i;continue;}i+=1;}return source.length;}
+
+
+function consumeBracketArgument(source, start, comment = false) {
+  const opening = (comment ? /^#\[(=*)\[/ : /^\[(=*)\[/).exec(source.slice(start));
+  if (!opening) return start;
+  const closing = ']' + opening[1] + ']';
+  const contentStart = start + opening[0].length;
+  const close = source.indexOf(closing, contentStart);
+  return close === -1 ? source.length : close + closing.length;
+}
+
+function consumePairedLiteral(source, start, opening, closing, allowInterpolation) {
+  const paired = opening !== closing;
+  let depth = 1;
+  let interpolationDepth = 0;
+  let i = start + opening.length;
+  while (i < source.length) {
+    if (source[i] === '\\') {
+      i += 2;
+      continue;
+    }
+    if (allowInterpolation && source.startsWith('#{', i)) {
+      interpolationDepth += 1;
+      i += 2;
+      continue;
+    }
+    if (interpolationDepth > 0) {
+      if (source[i] === '{') interpolationDepth += 1;
+      else if (source[i] === '}') interpolationDepth -= 1;
+      i += 1;
+      continue;
+    }
+    if (paired && source.startsWith(opening, i)) {
+      depth += 1;
+      i += opening.length;
+      continue;
+    }
+    if (source.startsWith(closing, i)) {
+      depth -= 1;
+      i += closing.length;
+      if (depth === 0) return i;
+      continue;
+    }
+    i += 1;
+  }
+  return source.length;
+}
+
+function consumeRubyPercentLiteral(source, start) {
+  if (start > 0 && /[A-Za-z0-9_]/.test(source[start - 1])) return start;
+  const match = /^%([qQrwWiIxs])([^ \t\r\nA-Za-z0-9_])/u.exec(source.slice(start));
+  if (!match) return start;
+  const opening = match[2];
+  const pairs = { '(': ')', '[': ']', '{': '}', '<': '>' };
+  const closing = pairs[opening] || opening;
+  const interpolation = 'QWIxr'.includes(match[1]);
+  return consumePairedLiteral(source, start + match[0].length - opening.length, opening, closing, interpolation);
+}
+
+function consumeElixirSigil(source, start) {
+  if (start > 0 && /[A-Za-z0-9_]/.test(source[start - 1])) return start;
+  const match = /^~([a-zA-Z])([^ \t\r\nA-Za-z0-9_])/u.exec(source.slice(start));
+  if (!match) return start;
+  const opening = match[2];
+  const pairs = { '(': ')', '[': ']', '{': '}', '<': '>' };
+  const closing = pairs[opening] || opening;
+  const allowInterpolation = match[1] === match[1].toLowerCase();
+  let literalStart = start + match[0].length - opening.length;
+  let delimiter = opening;
+  if ((opening === '"' || opening === "'") && source.startsWith(opening.repeat(3), literalStart)) {
+    delimiter = opening.repeat(3);
+    literalStart += 2;
+  }
+  const end = consumePairedLiteral(source, literalStart, delimiter, delimiter === opening ? closing : delimiter, allowInterpolation);
+  return end;
+}
+
 function appendLineBreaks(source,start,end,output,unicode=false){const removed=source.slice(start,end);const pattern=unicode?/\r\n|\r|\n|\u2028|\u2029/g:/\r\n|\r|\n/g;const breaks=removed.match(pattern);if(breaks)output.push(breaks.join(''));}
 function matchesLineMarker(source,index,markers){for(const marker of markers.slice().sort((a,b)=>b.length-a.length))if(source.startsWith(marker,index))return marker;return'';}
 function consumeRegex(source, start, requireClose = false) {
@@ -1283,6 +1360,38 @@ export function stripComments(code,language='generic'){
   let i=0;
   while(i<code.length){
     if (isJsxProfile && jsxTagEnd !== -1 && i >= jsxTagEnd) jsxTagEnd = -1;
+    if (profile.cmake && code.startsWith('#[', i)) {
+      const end = consumeBracketArgument(code, i, true);
+      if (end > i) {
+        appendLineBreaks(code, i, end, output);
+        i = end;
+        continue;
+      }
+    }
+    if (profile.cmake && code[i] === '[') {
+      const end = consumeBracketArgument(code, i);
+      if (end > i) {
+        output.push(code.slice(i, end));
+        i = end;
+        continue;
+      }
+    }
+    if (profile.rubyPercentLiterals && code[i] === '%') {
+      const end = consumeRubyPercentLiteral(code, i);
+      if (end > i) {
+        output.push(code.slice(i, end));
+        i = end;
+        continue;
+      }
+    }
+    if (profile.elixirSigils && code[i] === '~') {
+      const end = consumeElixirSigil(code, i);
+      if (end > i) {
+        output.push(code.slice(i, end));
+        i = end;
+        continue;
+      }
+    }
     if (profile === profiles.dotenv && code[i] === '=') {
       const end = consumeDotenvValue(code, i + 1);
       output.push(code.slice(i, end));
@@ -1532,7 +1641,11 @@ export function stripComments(code,language='generic'){
       const end=consumeBlockComment(code,i,opening,closing,profile.nestedBlock===opening);appendLineBreaks(code,i,end,output,profile.unicodeLineTerminators);i=end;matched=true;break;
     }
     if(matched)continue;
-    const lineMarker=matchesLineMarker(code,i,profile.line);
+    let lineMarker=matchesLineMarker(code,i,profile.line);
+    if (lineMarker && profile.wholeLineComments) {
+      const lineStart = Math.max(code.lastIndexOf('\n', i - 1), code.lastIndexOf('\r', i - 1)) + 1;
+      if (!/^[ \t]*$/.test(code.slice(lineStart, i))) lineMarker = '';
+    }
     if(lineMarker){let end=i+lineMarker.length;while(end<code.length&&!lineTerminator.test(code[end]))end+=1;i=end;continue;}
     if(profile.keywordLine){const keyword=profile.keywordLine.find(item=>keywordCommentStart(code,i,item));if(keyword){let end=i+keyword.length;while(end<code.length&&!/\r|\n/.test(code[end]))end+=1;i=end;continue;}}
     output.push(code[i]);i+=1;

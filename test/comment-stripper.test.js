@@ -356,3 +356,84 @@ test('dockerfile does not treat a continued non-heredoc instruction as a heredoc
   const expected = 'ENV MESSAGE=hello \\\n    <<EOF\n\nEOF\n';
   assert.equal(stripComments(code, 'dockerfile'), expected);
 });
+
+
+test('Ruby percent literals preserve hashes, nesting, escapes, and interpolation', () => {
+  const source = [
+    'single = %q{outer {nested} # keep}',
+    'double = %Q[#{value} # keep]',
+    'regex = %r!https://example.test/#fragment!',
+    'words = %w(one two\\ three)',
+    'symbols = %i[first second]',
+    'percentSymbol = %s(comment # keep)',
+    'command = %x(echo # literal)',
+    'escaped = %q{keep \\} # still literal}',
+    'after = 1 # remove'
+  ].join('\n');
+  const expected = [
+    'single = %q{outer {nested} # keep}',
+    'double = %Q[#{value} # keep]',
+    'regex = %r!https://example.test/#fragment!',
+    'words = %w(one two\\ three)',
+    'symbols = %i[first second]',
+    'percentSymbol = %s(comment # keep)',
+    'command = %x(echo # literal)',
+    'escaped = %q{keep \\} # still literal}',
+    'after = 1 '
+  ].join('\n');
+  assert.equal(stripComments(source, 'ruby'), expected);
+});
+
+test('Elixir sigils preserve hashes and paired delimiters while ordinary comments are removed', () => {
+  const source = [
+    'text = ~s(# keep #{value})',
+    'regex = ~r{https?://example.test/#path}',
+    'words = ~w[one two # literal]',
+    'charlist = ~c(# literal)',
+    'raw = ~S{# literal}',
+    'multiline = ~s{',
+    '  # keep',
+    '  #{value}',
+    '}',
+    'after = 1 # remove'
+  ].join('\n');
+  const expected = [
+    'text = ~s(# keep #{value})',
+    'regex = ~r{https?://example.test/#path}',
+    'words = ~w[one two # literal]',
+    'charlist = ~c(# literal)',
+    'raw = ~S{# literal}',
+    'multiline = ~s{',
+    '  # keep',
+    '  #{value}',
+    '}',
+    'after = 1 '
+  ].join('\n');
+  assert.equal(stripComments(source, 'elixir'), expected);
+});
+
+test('CMake strips bracket and line comments without changing quoted or bracket arguments', () => {
+  const source = [
+    'set(NAME "hash#inside") # remove',
+    'message("keep # and ;")',
+    '#[=[ first line',
+    '# hash inside bracket comment',
+    ']=]',
+    'set(ARG [=[literal # not a comment',
+    'second line]=])',
+    '# full-line comment',
+    '#[[ simple bracket comment ]]',
+    'set(READY yes)'
+  ].join('\n');
+  const expected = [
+    'set(NAME "hash#inside") ',
+    'message("keep # and ;")',
+    '',
+    'set(ARG [=[literal # not a comment',
+    'second line]=])',
+    '',
+    '',
+    'set(READY yes)'
+  ].join('\n');
+  assert.equal(stripComments(source, 'cmake'), expected);
+});

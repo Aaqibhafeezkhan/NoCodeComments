@@ -36,3 +36,11 @@ test('Python imports and typed JavaScript modules retain their profiles', () => 
     'typescript',
   );
 });
+
+
+test('INI and CMake filenames resolve to their dedicated profiles', () => {
+  assert.equal(detectLanguageByFilename('settings.ini'), 'ini');
+  assert.equal(detectLanguageByFilename('app/config.CFG'), 'ini');
+  assert.equal(detectLanguageByFilename('CMakeLists.txt'), 'cmake');
+  assert.equal(detectLanguageByFilename('build/project.cmake'), 'cmake');
+});
