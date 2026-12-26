@@ -38,6 +38,13 @@ test('Python imports and typed JavaScript modules retain their profiles', () => 
 });
 
 
+test('C++ and CUDA filenames use the C++ profile', () => {
+  for (const name of ['a.cc', 'a.cpp', 'a.cxx', 'a.hpp', 'a.hh', 'a.hxx', 'kernels/blur.cu', 'include\\BLUR.CUH']) {
+    assert.equal(detectLanguageByFilename(name), 'cpp', name);
+  }
+});
+
+
 test('INI and CMake filenames resolve to their dedicated profiles', () => {
   assert.equal(detectLanguageByFilename('settings.ini'), 'ini');
   assert.equal(detectLanguageByFilename('app/config.CFG'), 'ini');
