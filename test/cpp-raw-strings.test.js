@@ -38,3 +38,21 @@ test('ordinary quoted strings and other language profiles keep their usual rules
   assert.equal(stripComments(code + '// remove', 'cpp'), code);
   assert.equal(stripComments('R"tag(text"// remove', 'c'), 'R"tag(text"');
 });
+
+test('CUDA sources keep raw strings and lose their comments', () => {
+  const source = [
+    '__global__ void blur(float *out) { // remove',
+    '  out[threadIdx.x] = 0.5f; /* remove */',
+    '}',
+    'const char *ptx = R"ptx(// keep /* keep */)ptx";',
+    'blur<<<blocks, 256>>>(out); // remove',
+  ].join('\n');
+  const expected = [
+    '__global__ void blur(float *out) { ',
+    '  out[threadIdx.x] = 0.5f; ',
+    '}',
+    'const char *ptx = R"ptx(// keep /* keep */)ptx";',
+    'blur<<<blocks, 256>>>(out); ',
+  ].join('\n');
+  for (const alias of ['cu', 'cuh']) assert.equal(stripComments(source, alias), expected);
+});
