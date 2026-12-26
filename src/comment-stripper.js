@@ -615,6 +615,9 @@ function lastSignificant(output) {
 }
 function consumeBlockComment(source,start,opening,closing,nested=false,unterminatedEnd=source.length){let i=start+opening.length;let depth=1;while(i<source.length){if(nested&&source.startsWith(opening,i)){depth+=1;i+=opening.length;continue;}if(source.startsWith(closing,i)){depth-=1;i+=closing.length;if(depth===0)return i;continue;}i+=1;}return unterminatedEnd;}
 
+// The pragmas GHC documents, plus the OPTIONS_* forms of other tools. GHC ignores their case.
+const haskellPragma = /^\{-#\s*(?:LANGUAGE|OPTIONS(?:_[A-Z0-9]+)?|INCLUDE|WARNING|DEPRECATED|MINIMAL|(?:NO|NOT)?INLINE|INLINE?ABLE|OPAQUE|SPECIALI[SZ]E|SOURCE|RULES|(?:NO)?UNPACK|OVERLAPPING|OVERLAPPABLE|OVERLAPS|INCOHERENT|COMPLETE|ANN|LINE|COLUMN|SCC|CTYPE)(?![\w'])[\s\S]*#-\}$/i;
+
 // `#|` only opens a comment at the start of a Common Lisp token. In `a#|b|`, the `#`
 // belongs to the symbol and `|b|` is its quoted part.
 function startsCommonLispComment(source, start, previousCommentEnd) {
@@ -1766,6 +1769,15 @@ export function stripComments(code,language='generic'){
       output.push('//');
       i += 2;
       continue;
+    }
+    if (profile.haskellPragmas && code.startsWith('{-#', i)) {
+      const end = consumeBlockComment(code, i, '{-', '-}', true);
+      const comment = code.slice(i, end);
+      if (haskellPragma.test(comment)) {
+        output.push(comment);
+        i = end;
+        continue;
+      }
     }
     if (profile.fixedFormat && (i === 0 || code[i - 1] === '\n' || code[i - 1] === '\r')) {
       const indicator = code[i + profile.fixedFormat.indicatorColumn];
