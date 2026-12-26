@@ -442,3 +442,13 @@ test('--json reports invalid arguments and config',async()=>fixture(async root=>
   assert.equal(config.status,2);
   assert.match(JSON.parse(config.stdout).errors[0].message,/^Configuration error:/);
 }));
+
+test('--json keeps summaries on stdout when stdin transformation will not run',()=>{
+  for (const args of [['--output','result.js'],['--dry-run'],['--in-place']]) {
+    const result=command([...args,'--json'],tmpdir(),'const value = 1; // input\n');
+    assert.notEqual(result.status,0,args.join(' '));
+    const summary=JSON.parse(result.stdout);
+    assert.equal(summary.exitCode,result.status,args.join(' '));
+    assert.doesNotMatch(result.stderr,/'version'|"version"/,args.join(' '));
+  }
+});

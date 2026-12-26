@@ -311,7 +311,8 @@ async function run(report) {
     return EXIT.success;
   }
   report.json=Boolean(parsed.json);
-  report.sourceOnStdout=!parsed.input&&!parsed.dir&&!parsed.check;
+  // Stdin owns stdout only when the command reaches the transformation path.
+  report.sourceOnStdout=!parsed.input&&!parsed.dir&&!parsed.output&&!parsed.outputDir&&!parsed.check&&!parsed.dryRun&&!parsed.inPlace;
   let options;
   try { options=mergeOptions(parsed,await loadConfig(parsed.config)); }
   catch(error) {
