@@ -44,3 +44,18 @@ test('INI and CMake filenames resolve to their dedicated profiles', () => {
   assert.equal(detectLanguageByFilename('CMakeLists.txt'), 'cmake');
   assert.equal(detectLanguageByFilename('build/project.cmake'), 'cmake');
 });
+
+
+test('Gitignore, Java properties, GraphQL, and EditorConfig filenames resolve to their profiles', () => {
+  assert.equal(detectLanguageByFilename('.gitignore'), 'gitignore');
+  assert.equal(detectLanguageByFilename('repo/.gitignore'), 'gitignore');
+  assert.equal(detectLanguageByFilename('application.properties'), 'properties');
+  assert.equal(detectLanguageByFilename('schema.graphql'), 'graphql');
+  assert.equal(detectLanguageByFilename('schema.gql'), 'graphql');
+  assert.equal(detectLanguageByFilename('.editorconfig'), 'editorconfig');
+});
+
+test('GraphQL operation and type definitions can be detected by content', () => {
+  assert.equal(detectLanguageByContent('query Books { books { title } }'), 'graphql');
+  assert.equal(detectLanguageByContent('type Book { title: String }'), 'graphql');
+});

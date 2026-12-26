@@ -437,3 +437,76 @@ test('CMake strips bracket and line comments without changing quoted or bracket 
   ].join('\n');
   assert.equal(stripComments(source, 'cmake'), expected);
 });
+
+
+test('Git ignore strips full-line comments but preserves escaped hashes and inline hash patterns', () => {
+  const source = '# section\n  # indented comment\n\\#literal\n*.log # not an inline comment in gitignore\n!important.log\n';
+  const expected = '\n\n\\#literal\n*.log # not an inline comment in gitignore\n!important.log\n';
+  assert.equal(stripComments(source, 'gitignore'), expected);
+});
+
+test('Java properties strips full-line hash and bang comments but preserves continuations', () => {
+  const source = [
+    '# file comment',
+    '! another comment',
+    '  # indented comment',
+    'key=value#literal',
+    'escaped=\\#literal',
+    'continued=value\\',
+    '  # continuation content',
+    'next=1',
+  ].join('\n');
+  const expected = [
+    '',
+    '',
+    '',
+    'key=value#literal',
+    'escaped=\\#literal',
+    'continued=value\\',
+    '  # continuation content',
+    'next=1',
+  ].join('\n');
+  assert.equal(stripComments(source, 'properties'), expected);
+});
+
+test('GraphQL preserves hashes in normal and block strings while stripping comments', () => {
+  const source = [
+    '# schema note',
+    'query Story {',
+    '  story(id: "item#42") {',
+    '    title',
+    '    summary',
+    '  }',
+    '}',
+    'type Article {',
+    '  excerpt: String = """',
+    '    # this is block-string content',
+    '    keep the hash',
+    '  """',
+    '  id: ID',
+    '} # trailing comment',
+  ].join('\n');
+  const expected = [
+    '',
+    'query Story {',
+    '  story(id: "item#42") {',
+    '    title',
+    '    summary',
+    '  }',
+    '}',
+    'type Article {',
+    '  excerpt: String = """',
+    '    # this is block-string content',
+    '    keep the hash',
+    '  """',
+    '  id: ID',
+    '} ',
+  ].join('\n');
+  assert.equal(stripComments(source, 'graphql'), expected);
+});
+
+test('EditorConfig strips full-line hash and semicolon comments, not inline property values', () => {
+  const source = '# generated defaults\nroot = true\n; platform note\n[*.js]\ncharset = utf-8 # literal value\nindent_style = space ; value\n';
+  const expected = '\nroot = true\n\n[*.js]\ncharset = utf-8 # literal value\nindent_style = space ; value\n';
+  assert.equal(stripComments(source, 'editorconfig'), expected);
+});
