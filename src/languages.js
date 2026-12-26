@@ -7,7 +7,7 @@ const profiles = {
   csharp:{name:'C#',csharpStrings:true,extensions:['cs'],line:['//'],block:[['/*','*/']],strings:['"',"'"]},
   go:{name:'Go',extensions:['go'],line:['//'],block:[['/*','*/']],strings:['"',"'",'`']},
   rust:{nestedBlock:'/*',name:'Rust',rustLifetimes:true,rustRaw:true,extensions:['rs'],line:['//'],block:[['/*','*/']],strings:['"',"'",'`']},
-  swift:{nestedBlock:'/*',name:'Swift',swiftRaw:true,extensions:['swift'],line:['//'],block:[['/*','*/']],strings:['"',"'"]},
+  swift:{nestedBlock:'/*',name:'Swift',swiftRaw:true,swiftToolsVersion:true,extensions:['swift'],line:['//'],block:[['/*','*/']],strings:['"',"'"]},
   kotlin:{nestedBlock:'/*',name:'Kotlin',extensions:['kt','kts'],line:['//'],block:[['/*','*/']],strings:['"',"'"],rawTriple:true},
   scala:{nestedBlock:'/*',name:'Scala',extensions:['scala','sc'],line:['//'],block:[['/*','*/']],strings:['"',"'"],scalaTriple:true},
   dart:{nestedBlock:'/*',name:'Dart',triple:true,extensions:['dart'],line:['//'],block:[['/*','*/']],strings:['"',"'"]},

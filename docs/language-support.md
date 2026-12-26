@@ -44,6 +44,10 @@ Files ending in `.cob` or `.cbl` select the COBOL profile, which removes inline 
 
 Files ending in `.toml` select the TOML profile. The scanner preserves `#` in quoted keys and values. Backslashes escape quotes only in [basic strings](https://toml.io/en/v1.1.0#string). An unclosed string or ambiguous multiline closing delimiter leaves the remaining input untouched.
 
+## Swift tools version
+
+The Swift profile keeps a `// swift-tools-version: x.y` line unchanged when nothing but blank lines comes before it, because Swift Package Manager reads it there. The same text anywhere else is an ordinary comment and is removed.
+
 ## SQL strings
 
 The SQL profile preserves [PostgreSQL dollar-quoted strings](https://www.postgresql.org/docs/current/sql-syntax-lexical.html#SQL-SYNTAX-DOLLAR-QUOTING) such as `$$...$$` and `$tag$...$tag$`. Tags are case-sensitive. Without a matching closing delimiter the scanner preserves the rest of the input, including comment markers.
