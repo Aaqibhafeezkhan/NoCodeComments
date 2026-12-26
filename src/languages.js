@@ -18,7 +18,7 @@ const profiles = {
   less:{name:'Less',cssUrls:true,extensions:['less'],line:['//'],block:[['/*','*/']],strings:['"',"'",'`']},
   html:{name:'HTML',extensions:['html','htm','xhtml'],line:[],block:[['<!--','-->']],strings:['"',"'"]},
   xml:{name:'XML',extensions:['xml','xsd','xsl','svg'],line:[],block:[['<!--','-->']],strings:['"',"'"]},
-  python:{name:'Python',extensions:['py','pyw'],line:['#'],block:[],strings:['"',"'"],triple:true},
+  python:{name:'Python',pythonDirectives:true,extensions:['py','pyw'],line:['#'],block:[],strings:['"',"'"],triple:true},
   ruby:{name:'Ruby',rubyPercentLiterals:true,extensions:['rb','rake','gemspec'],line:['#'],block:[['=begin','=end']],strings:['"',"'"]},
   perl:{name:'Perl',extensions:['pl','pm'],line:['#'],block:[],strings:['"',"'"],regex:true},
   r:{name:'R',extensions:['r','rmd'],line:['#'],block:[],strings:['"',"'"]},
