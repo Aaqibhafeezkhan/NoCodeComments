@@ -22,6 +22,7 @@ Phase 0 defines the contract for the existing transformation engine and document
 | Julia | `#` | `#= =#` | quotes | nested/triple handling where configured |
 | MATLAB | `%` | `%{ %}` | quotes | MATLAB profile |
 | Fortran / Erlang / Prolog | language-specific | profile-specific | quotes | explicit language profile |
+| Common Lisp | `;` | `#\| \|#` | quotes, `\|symbols\|`, characters | nested blocks |
 | Lisp-family | `;` | none | quotes | family profile |
 | Pascal | `//` | `{ }`, `(* *)` | quotes | multiple block forms |
 | HCL / Terraform | `#`, `//` | `/* */` | quotes | explicit profile |

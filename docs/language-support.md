@@ -17,18 +17,14 @@ NoCodeComments uses conservative lexical scanning. It is not a compiler, AST tra
 | SQL | `--` | `/* ... */` | single/double quotes and PostgreSQL dollar quotes |
 | PL/SQL | `--` | `/* ... */` | single/double quotes |
 | TOML | `#` | none | basic and literal strings, including both multiline forms |
+| Common Lisp | `;` | nested `#\| ... \|#` | strings, characters such as `#\;`, and symbols such as `\|a;b\|` |
 | Lua, Haskell, Julia, Nim, MATLAB, Fortran, Lisp, Erlang, Prolog, Pascal, Visual Basic, Batch, Assembly, COBOL | profile-specific | profile-specific | configured quoted strings |
 
 The canonical profile list lives in \`src/languages.js\`. Tests identify a representative fixture for each registered profile. The generic profile is best-effort only.
 
-## Makefile comments
+## Common Lisp comments
 
-`Makefile`, `GNUmakefile` and `.mk` files select the Makefile profile. A comment that ends in a backslash continues on the next line, and all of it is removed. Quotes do not protect a `#`, because make does not treat them specially. These parts stay untouched:
-
-- recipe lines (starting with a tab or the `.RECIPEPREFIX` character), their continuation lines, and recipes after `target: prerequisites ;`, since make passes their `#` text to the shell
-- the body of `define ... endef`
-- a `#` inside `$(...)` or `${...}`; GNU make before 4.3 starts a comment there
-- a line with a comment directly after an even number of backslashes, such as `path\\# note`
+Files ending in `.lisp`, `.lsp` or `.cl` select the Common Lisp profile. `#|` opens a comment only at the start of a token, because in `a#|b|` it is part of the symbol. An unclosed block comment leaves the remaining input untouched. Forms disabled with `#+(or)` or `#-(and)` are code, and stay. The Lisp/Scheme profile, used for `.clj`, `.cljs` and `.scm`, only removes `;` comments.
 
 ## TOML strings
 

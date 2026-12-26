@@ -75,6 +75,12 @@ program demo
   url = "https://example.com/a//b" ! keep URL
   print *, url
 end program demo`},
+  {name:'Common Lisp',code:`#| configuration
+   #| nested |# |#
+(defparameter *url* "https://example.com/#|users|#")
+; temporary value
+(defparameter *total* 42)
+(print *url*)`},
   {name:'Lisp/Scheme',code:`; configuration
 (define url "https://example.com/api#users")
 ; temporary value

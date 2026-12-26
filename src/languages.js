@@ -1,6 +1,6 @@
 const profiles = {
   javascript:{name:'JavaScript',templateLiterals:true,unicodeLineTerminators:true,extensions:['js','jsx','mjs','cjs'],line:['//'],block:[['/*','*/']],strings:['"',"'",'`'],regex:true},
-  typescript:{name:'TypeScript',templateLiterals:true,unicodeLineTerminators:true,extensions:['ts','tsx'],line:['//'],block:[['/*','*/']],strings:['"',"'",'`'],regex:true},
+  typescript:{name:'TypeScript',templateLiterals:true,unicodeLineTerminators:true,extensions:['ts','tsx','mts','cts'],line:['//'],block:[['/*','*/']],strings:['"',"'",'`'],regex:true},
   java:{name:'Java',javaTextBlocks:true,extensions:['java'],line:['//'],block:[['/*','*/']],strings:['"',"'"]},
   c:{name:'C',extensions:['c','h'],line:['//'],block:[['/*','*/']],strings:['"',"'"]},
   cpp:{name:'C++',cppRaw:true,extensions:['cc','cpp','cxx','hpp','hh','hxx'],line:['//'],block:[['/*','*/']],strings:['"',"'"]},
@@ -43,7 +43,8 @@ const profiles = {
   nim:{nestedBlock:'#[',name:'Nim',extensions:['nim'],line:['#'],block:[['#[',']#']],strings:['"',"'"]},
   matlab:{name:'MATLAB',extensions:['m'],line:['%'],block:[['%{','%}']],strings:['"',"'"]},
   fortran:{name:'Fortran',extensions:['f','f90','f95','f03','f08'],line:['!'],block:[],strings:['"',"'"]},
-  lisp:{name:'Lisp/Scheme',extensions:['lisp','lsp','cl','clj','cljs','scm'],line:[';'],block:[],strings:['"']},
+  commonlisp:{name:'Common Lisp',commonLisp:true,nestedBlock:'#|',extensions:['lisp','lsp','cl'],line:[';'],block:[['#|','|#']],strings:['"','|']},
+  lisp:{name:'Lisp/Scheme',extensions:['clj','cljs','scm'],line:[';'],block:[],strings:['"']},
   erlang:{name:'Erlang',extensions:['erl','hrl'],line:['%'],block:[],strings:['"',"'"]},
   elixir:{name:'Elixir',elixirSigils:true,extensions:['ex','exs'],line:['#'],block:[],strings:['"',"'"]},
   prolog:{name:'Prolog',extensions:['pro','plg'],line:['%'],block:[['/*','*/']],strings:['"',"'"]},
@@ -58,7 +59,7 @@ const profiles = {
   cobol:{name:'COBOL',extensions:['cob','cbl'],line:['*>'],block:[],strings:['"',"'"]},
   generic:{name:'Generic',extensions:[],line:['//','#','--',';'],block:[['/*','*/'],['<!--','-->']],strings:['"',"'"]}
 };
-const aliases={mk:'makefile',gitignore:'gitignore',properties:'properties',graphql:'graphql',gql:'graphql',editorconfig:'editorconfig',ini:'ini',cfg:'ini',cmake:'cmake',js:'javascript',jsx:'javascript',mjs:'javascript',cjs:'javascript',ts:'typescript',tsx:'typescript',html:'html',htm:'html',xml:'xml',py:'python',rb:'ruby',sh:'shell',bash:'shell',zsh:'shell',yml:'yaml',yaml:'yaml',ps1:'powershell',sql:'sql',cpp:'cpp',cxx:'cpp',cc:'cpp',hpp:'cpp',cs:'csharp',rs:'rust',kt:'kotlin',kts:'kotlin',go:'go',swift:'swift',php:'php',scss:'scss',less:'less',m:'matlab',jl:'julia',nim:'nim'};
+const aliases={gitignore:'gitignore',properties:'properties',graphql:'graphql',gql:'graphql',editorconfig:'editorconfig',ini:'ini',cfg:'ini',cmake:'cmake',js:'javascript',jsx:'javascript',mjs:'javascript',cjs:'javascript',ts:'typescript',tsx:'typescript',mts:'typescript',cts:'typescript',html:'html',htm:'html',xml:'xml',py:'python',rb:'ruby',sh:'shell',bash:'shell',zsh:'shell',yml:'yaml',yaml:'yaml',ps1:'powershell',sql:'sql',cpp:'cpp',cxx:'cpp',cc:'cpp',hpp:'cpp',cs:'csharp',rs:'rust',kt:'kotlin',kts:'kotlin',go:'go',swift:'swift',php:'php',scss:'scss',less:'less',m:'matlab',jl:'julia',nim:'nim'};
 export function getProfiles(){return Object.entries(profiles).map(([id,p])=>({id,name:p.name}));}
 export function resolveLanguage(language){if(!language)return profiles.generic;const key=aliases[language.toLowerCase()]||language.toLowerCase();return profiles[key]||profiles.generic;}
 export function detectLanguageByFilename(filename=''){const normalized=filename.toLowerCase().replaceAll('\\','/');const basename=normalized.split('/').pop();if(basename==='dockerfile'||basename.startsWith('dockerfile.'))return'dockerfile';if(basename==='makefile'||basename==='gnumakefile')return'makefile';if(basename==='cmakelists.txt')return'cmake';if(basename.startsWith('.env.'))return'dotenv';const extension=basename.includes('.')?basename.split('.').pop():'';if(aliases[extension])return aliases[extension];const direct=Object.entries(profiles).find(([,p])=>p.extensions.includes(extension));return direct?.[0]||'generic';}
