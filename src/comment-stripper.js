@@ -1565,6 +1565,9 @@ function isGoDirective(source, start, end, buildLinesEnd) {
   return goDirective.test(comment) || (start < buildLinesEnd && goBuildLine.test(comment));
 }
 
+// Preserve recognised JavaScript and CSS source-map references.
+const sourceMapDirective = /^(?:\/\/[#@]\s*sourceMappingURL=\S+\s*|\/\*[#@]\s*sourceMappingURL=\S+\s*\*\/)$/;
+
 // The system reads the interpreter of a script from its first line. A byte order mark may come before it.
 const shebang = /^\uFEFF?#![ \t]*\/[^\r\n]*/;
 
@@ -1937,7 +1940,7 @@ export function stripComments(code,language='generic'){
     let matched=false;
     for(const [opening,closing] of profile.block.slice().sort((a,b)=>b[0].length-a[0].length)){
       if(!code.startsWith(opening,i))continue;
-      const end=consumeBlockComment(code,i,opening,closing,profile.nestedBlock===opening);appendLineBreaks(code,i,end,output,profile.unicodeLineTerminators);i=end;matched=true;break;
+      const end=consumeBlockComment(code,i,opening,closing,profile.nestedBlock===opening);if(profile.sourceMaps&&sourceMapDirective.test(code.slice(i,end)))output.push(code.slice(i,end));else appendLineBreaks(code,i,end,output,profile.unicodeLineTerminators);i=end;matched=true;break;
     }
     if(matched)continue;
     let lineMarker=matchesLineMarker(code,i,profile.line);
@@ -1946,7 +1949,7 @@ export function stripComments(code,language='generic'){
       if (!/^[ \t]*$/.test(code.slice(lineStart, i))) lineMarker = '';
       if (lineMarker && profile.continuationAwareWholeLineComments && isContinuedPropertiesLine(code, lineStart)) lineMarker = '';
     }
-    if(lineMarker){let end=i+lineMarker.length;while(end<code.length&&!lineTerminator.test(code[end]))end+=1;if(profile.goDirectives&&isGoDirective(code,i,end,goBuildEnd))output.push(code.slice(i,end));i=end;continue;}
+    if(lineMarker){let end=i+lineMarker.length;while(end<code.length&&!lineTerminator.test(code[end]))end+=1;if((profile.goDirectives&&isGoDirective(code,i,end,goBuildEnd))||(profile.sourceMaps&&sourceMapDirective.test(code.slice(i,end))))output.push(code.slice(i,end));i=end;continue;}
     if(profile.keywordLine){const keyword=profile.keywordLine.find(item=>keywordCommentStart(code,i,item));if(keyword){let end=i+keyword.length;while(end<code.length&&!/\r|\n/.test(code[end]))end+=1;i=end;continue;}}
     output.push(code[i]);i+=1;
   }

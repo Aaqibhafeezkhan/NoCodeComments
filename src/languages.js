@@ -1,6 +1,6 @@
 const profiles = {
-  javascript:{name:'JavaScript',templateLiterals:true,unicodeLineTerminators:true,extensions:['js','jsx','mjs','cjs'],line:['//'],block:[['/*','*/']],strings:['"',"'",'`'],regex:true},
-  typescript:{name:'TypeScript',templateLiterals:true,unicodeLineTerminators:true,extensions:['ts','tsx','mts','cts'],line:['//'],block:[['/*','*/']],strings:['"',"'",'`'],regex:true},
+  javascript:{name:'JavaScript',sourceMaps:true,templateLiterals:true,unicodeLineTerminators:true,extensions:['js','jsx','mjs','cjs'],line:['//'],block:[['/*','*/']],strings:['"',"'",'`'],regex:true},
+  typescript:{name:'TypeScript',sourceMaps:true,templateLiterals:true,unicodeLineTerminators:true,extensions:['ts','tsx','mts','cts'],line:['//'],block:[['/*','*/']],strings:['"',"'",'`'],regex:true},
   java:{name:'Java',javaTextBlocks:true,extensions:['java'],line:['//'],block:[['/*','*/']],strings:['"',"'"]},
   c:{name:'C',extensions:['c','h'],line:['//'],block:[['/*','*/']],strings:['"',"'"]},
   cpp:{name:'C++',cppRaw:true,extensions:['cc','cpp','cxx','hpp','hh','hxx','cu','cuh'],line:['//'],block:[['/*','*/']],strings:['"',"'"]},
@@ -13,7 +13,7 @@ const profiles = {
   dart:{nestedBlock:'/*',name:'Dart',triple:true,extensions:['dart'],line:['//'],block:[['/*','*/']],strings:['"',"'"]},
   groovy:{name:'Groovy',triple:true,extensions:['groovy','gvy'],line:['//'],block:[['/*','*/']],strings:['"',"'"]},
   php:{name:'PHP',extensions:['php','phtml'],line:['//','#'],block:[['/*','*/']],strings:['"',"'"],regex:true,heredoc:true},
-  css:{name:'CSS',extensions:['css'],line:[],block:[['/*','*/']],strings:['"',"'"]},
+  css:{name:'CSS',sourceMaps:true,extensions:['css'],line:[],block:[['/*','*/']],strings:['"',"'"]},
   scss:{name:'SCSS',cssUrls:true,interpolatedStrings:true,mapKeys:true,extensions:['scss'],line:['//'],block:[['/*','*/']],strings:['"',"'"]},
   less:{name:'Less',cssUrls:true,extensions:['less'],line:['//'],block:[['/*','*/']],strings:['"',"'",'`']},
   html:{name:'HTML',extensions:['html','htm','xhtml'],line:[],block:[['<!--','-->']],strings:['"',"'"]},
