@@ -47,7 +47,15 @@ test('HCL heredocs keep a script with its comments', () => {
   check(`a = <<-EOT\n  ${body}  EOT\n# remove\n`.replaceAll('\n', '\r\n'));
 });
 
-test('HCL ends a heredoc at its word with spaces around it, also without the dash', () => {
+
+test('HCL only permits indentation before a closing marker for <<- heredocs', () => {
+  const plain = 'value = <<EOT\\nbody\\n  EOT\\n# remove\\n';
+  assert.equal(stripComments(plain, 'hcl'), plain, 'An indented <<EOT marker must not close the heredoc');
+
+  const indented = 'value = <<-EOT\\nbody\\n  EOT\\n# remove\\n';
+  assert.equal(stripComments(indented, 'hcl'), 'value = <<-EOT\\nbody\\n  EOT\\n\\n', 'An indented <<-EOT marker closes the heredoc');
+});
+\ntest('HCL ends a heredoc at its word with spaces around it, also without the dash', () => {
   check('a = <<X_1-a\n# text\n\t X_1-a  \n# remove\n');
 });
 
