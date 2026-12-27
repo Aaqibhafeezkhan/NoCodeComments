@@ -29,10 +29,16 @@ test('processing announcements skip typing and stale worker results', async t =>
 
   let worker;
   class Worker extends EventTarget {
-    postMessage(request) { worker = this; this.request = request; }
-    terminate() {}
-    finish(result) {
-      this.dispatchEvent(new MessageEvent('message', { data: { ...this.request, result } }));
+    sent = [];
+    postMessage(message) {
+      worker = this;
+      this.sent.push(message);
+      if (message.type !== 'cancel') this.request = message;
+    }
+    terminate() { this.terminated = true; }
+    answer(data) { this.dispatchEvent(new MessageEvent('message', { data })); }
+    finish(result, { id, source, language } = this.request) {
+      this.answer({ id, source, language, result });
     }
   }
 
@@ -74,20 +80,43 @@ test('processing announcements skip typing and stale worker results', async t =>
   type(large);
   assert.equal(status.textContent, 'Processing large file…');
   assert.equal(stats.textContent, status.textContent);
-  const stale = worker;
+  const stale = worker.request;
   type(large + 'x');
-  stale.finish('');
+  worker.finish('', stale);
   assert.equal(status.textContent, 'Processing large file…');
   worker.finish('x');
   assert.deepEqual(messages, ['Processing large file…', 'Processing complete.']);
   assert.match(stats.textContent, /chars removed/);
 
   type(large);
-  const cancelled = worker;
+  const cancelled = worker.request;
   type('let y;');
-  cancelled.finish('stale');
+  worker.finish('stale', cancelled);
   assert.equal(status.textContent, '');
   assert.equal(select('#outputCode').value, 'let y;');
+
+  // A request that still waits is cancelled, and its worker is used again.
+  const first = worker;
+  type(large);
+  const waiting = worker.request;
+  type(large + 'y');
+  assert.equal(worker, first);
+  assert.ok(!first.terminated);
+  assert.deepEqual(first.sent.slice(-2).map(({ type, id }) => ({ type, id })), [
+    { type: 'cancel', id: waiting.id },
+    { type: 'strip', id: waiting.id + 1 },
+  ]);
+  first.answer({ type: 'cancelled', id: waiting.id });
+  // A scan that runs ends with its worker.
+  first.answer({ type: 'started', id: waiting.id + 1 });
+  type(large + 'z');
+  assert.ok(first.terminated);
+  assert.notEqual(worker, first);
+  worker.finish('z');
+  assert.equal(select('#outputCode').value, 'z');
+  // Nothing is left to cancel once the answer is in.
+  type('let z;');
+  assert.equal(worker.sent.length, 1);
 
   type(large);
   Object.defineProperty(select('#outputCode'), 'value', {
