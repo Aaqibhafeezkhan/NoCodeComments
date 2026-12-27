@@ -632,6 +632,31 @@ function consumeBracketArgument(source, start, comment = false) {
   return close === -1 ? source.length : close + closing.length;
 }
 
+// Comments that Python tools act on, from the text after the `#`. Codes belong to the
+// directive; an explanation after them does not. Formatter controls must stand alone.
+const pythonDirective = new RegExp('^\\s*(?:' + [
+  /type:\s*ignore(?!\w)(?:\[[^\]]*\])?/,
+  /(?:(?:flake8|ruff)\s*:\s*)?noqa(?![\w-])(?:\s*:\s*[A-Z]+\d+(?:[,\s]+[A-Z]+\d+)*(?!\w))?/,
+  /pragma\s*:?\s*no\s+(?:cover|branch)(?![\w-])/,
+  /fmt:\s*(?:off|on|skip)(?=\s*$)/,
+].map(rule => rule.source).join('|') + ')', 'i');
+
+// Returns the directives in a comment as written, without its other text. Tools allow
+// several in one comment, each after its own `#`, as in `# type: ignore[x]  # noqa: E501`.
+function pythonDirectives(comment) {
+  let kept = '';
+  let keptEnd = 0;
+  for (const part of comment.matchAll(/#([^#]*)/g)) {
+    const directive = pythonDirective.exec(part[1]);
+    if (!directive) continue;
+    const between = comment.slice(keptEnd, part.index);
+    if (kept) kept += /^\s*$/.test(between) ? between : '  ';
+    kept += '#' + directive[0];
+    keptEnd = part.index + 1 + directive[0].length;
+  }
+  return kept;
+}
+
 function consumePairedLiteral(source, start, opening, closing, allowInterpolation) {
   const paired = opening !== closing;
   let depth = 1;
@@ -1778,6 +1803,12 @@ export function stripComments(code,language='generic'){
         i = end;
         continue;
       }
+    }
+    if (profile.pythonDirectives && code[i] === '#') {
+      const end = lineEnd(code, i);
+      output.push(pythonDirectives(code.slice(i, end)));
+      i = end;
+      continue;
     }
     let matched=false;
     for(const [opening,closing] of profile.block.slice().sort((a,b)=>b[0].length-a[0].length)){
