@@ -70,3 +70,30 @@ test('GraphQL operation and type definitions can be detected by content', () => 
   assert.equal(detectLanguageByContent('query Books { books { title } }'), 'graphql');
   assert.equal(detectLanguageByContent('type Book { title: String }'), 'graphql');
 });
+
+test('common direct, env, and env -S shebangs detect language and preserve the shebang line', () => {
+  assert.equal(detectLanguageByContent('#!/usr/bin/python3\nprint("hi")'), 'python');
+  assert.equal(detectLanguageByContent('#!/usr/bin/env -S python3 -u\nprint("hi")'), 'python');
+  assert.equal(detectLanguageByContent('#!/usr/bin/env node\nconsole.log("hi")'), 'javascript');
+  assert.equal(detectLanguageByContent('#!/usr/bin/env -S node --no-warnings\nconsole.log("hi")'), 'javascript');
+  assert.equal(detectLanguageByContent('#!/bin/bash\necho hi'), 'shell');
+  assert.equal(detectLanguageByContent('#!/usr/bin/env sh\necho hi'), 'shell');
+  assert.equal(detectLanguageByContent('#!/usr/bin/env ruby\nputs "hi"'), 'ruby');
+  assert.equal(detectLanguageByContent('#!/usr/bin/perl\nprint "hi";'), 'perl');
+  assert.equal(detectLanguageByContent('#!/usr/bin/env unknownlang\nplain text'), 'generic');
+  assert.equal(detectLanguageByContent('#!/usr/bin/env python3\nconst x = 1; // js heuristic'), 'python');
+
+  const pyScript = '#!/usr/bin/env python3\ntext = """line # keep"""\n# remove\nprint(text)\n';
+  const pyLang = detectLanguageByContent(pyScript);
+  assert.equal(pyLang, 'python');
+  assert.equal(
+    stripComments(pyScript, pyLang),
+    '#!/usr/bin/env python3\ntext = """line # keep"""\n\nprint(text)\n',
+  );
+
+  const nodeScript = '#!/usr/bin/env node\n// remove\nconsole.log("ok");\n';
+  assert.equal(
+    stripComments(nodeScript, detectLanguageByContent(nodeScript)),
+    '#!/usr/bin/env node\n\nconsole.log("ok");\n',
+  );
+});
