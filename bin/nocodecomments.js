@@ -2,7 +2,7 @@
 import { readFile, writeFile, mkdir, readdir, stat, lstat, chmod, copyFile, rename, unlink, utimes } from 'node:fs/promises';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { stripComments } from '../src/comment-stripper.js';
-import { detectLanguageByFilename, profiles } from '../src/languages.js';
+import { detectLanguageByFilename, isKnownLanguage, listValidLanguageIds, profiles } from '../src/languages.js';
 
 const VERSION = '2.1.0';
 const EXIT = { success: 0, changed: 1, arguments: 2, io: 3, processing: 4 };
@@ -142,6 +142,9 @@ function mergeOptions(cli, config) {
   merged.exclude=cli.exclude.length?cli.exclude:(config.exclude||[]);
   if(cli.ignoreFile==='.nocodecommentsignore'&&config.ignoreFile) merged.ignoreFile=config.ignoreFile;
   for(const key of ['include','exclude']) if(!Array.isArray(merged[key])||merged[key].some(x=>typeof x!=='string')) throw new Error(`Config ${key} must be an array of strings`);
+  if (merged.language !== undefined && !isKnownLanguage(merged.language)) {
+    throw new Error(`Unknown language "${merged.language}". Valid languages: ${listValidLanguageIds().join(', ')}`);
+  }
   return merged;
 }
 
