@@ -70,3 +70,15 @@ test('GraphQL operation and type definitions can be detected by content', () => 
   assert.equal(detectLanguageByContent('query Books { books { title } }'), 'graphql');
   assert.equal(detectLanguageByContent('type Book { title: String }'), 'graphql');
 });
+
+test('Objective-C needs strong evidence in a shared .m file', () => {
+  for (const source of ['#import <Foundation/Foundation.h>', '@implementation AppDelegate', '  @interface Item : NSObject']) {
+    assert.equal(detectLanguageByFilename('src/Thing.M', source), 'objectivec');
+  }
+  assert.equal(detectLanguageByFilename('file.mm'), 'objectivec');
+  assert.equal(detectLanguageByFilename('file.m'), 'matlab');
+  for (const source of ['x = 2;', '% @implementation Apple', "text = '@interface Foo';", 'f = @myfun;']) {
+    assert.equal(detectLanguageByFilename('calc.m', source), 'matlab');
+  }
+  assert.equal(stripComments('NSString *s = @"// keep"; // remove', 'objectivec'), 'NSString *s = @"// keep"; ');
+});

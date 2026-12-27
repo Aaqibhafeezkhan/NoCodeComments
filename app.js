@@ -43,7 +43,7 @@ async function readFile(file) {
   }
   currentFileName = file.name;
   fileName.textContent = file.name;
-  const detected = detectLanguageByFilename(file.name);
+  const detected = detectLanguageByFilename(file.name, codeInput.value);
   languageSelect.value = detected === 'generic' ? 'auto' : detected;
   process();
 }

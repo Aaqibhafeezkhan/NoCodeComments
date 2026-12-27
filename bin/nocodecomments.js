@@ -300,7 +300,7 @@ async function processFile(input, output, options, report, name) {
   } catch {
     throw new Error(`Invalid UTF-8 in ${input}`);
   }
-  const language=options.language||detectLanguageByFilename(input);
+  const language=options.language||detectLanguageByFilename(input,source);
   const result=transformSource(source,language);
   if(options.check) {
     report.checked(name,source!==result);
@@ -378,7 +378,7 @@ async function run(report) {
         }
         try {
           const output=destinationRoot?join(destinationRoot,relativePath):null;
-          const code=await processFile(file,output,{...options,language},report,relativePath);
+          const code=await processFile(file,output,options,report,relativePath);
           exitCode=Math.max(exitCode,code);
           processed+=1;
         } catch(error) {
@@ -407,7 +407,7 @@ async function run(report) {
     let source='';
     for await (const chunk of process.stdin) source+=chunk;
     if(!source) { report.note('No input received on stdin.\n'); return EXIT.success; }
-    const language=options.language||detectLanguageByFilename(options.filename);
+    const language=options.language||detectLanguageByFilename(options.filename,source);
     const result=transformSource(source,language);
     report.checked(options.filename||'stdin',source!==result);
     if(options.check) return checkResult('stdin',source,result,report);
