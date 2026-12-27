@@ -86,7 +86,7 @@ Files ending in `.tf`, `.tfvars`, `.tofu` or `.hcl` select the HCL profile. `--l
 
 ## Python strings
 
-Raw, byte, Unicode and formatted string prefixes are scanned by preserving the prefix characters and then consuming the quoted literal. The scanner protects literal portions of f-strings but does not parse Python expressions embedded inside f-strings. Avoid using it on f-strings whose expression sections contain comment-like syntax or complex nested grammar.
+Raw, byte, Unicode and formatted string prefixes are scanned by preserving the prefix characters and then consuming the quoted literal. In f-strings and t-strings, the scanner also follows the `{...}` fields, which since Python 3.12 can contain any string, including one with the same quotes such as `f"{d["#"]}"`. A field is copied unchanged, so comments inside it are kept. If an f-string or a field is not closed, the scanner preserves the remaining input.
 
 ## PowerShell
 
