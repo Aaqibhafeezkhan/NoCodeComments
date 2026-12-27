@@ -519,3 +519,27 @@ test('--report rejects options that process files, and a missing directory',asyn
   assert.equal(missing.status,3);
   assert.equal(missing.stdout,'');
 }));
+
+test('rejects unknown explicit --language and config language before modifying files',async()=>fixture(async root=>{
+  const target=join(root,'sample.py');
+  const original='x = 1 # keep me\n';
+  await writeFile(target,original);
+
+  const cliBad=command(['--language','pythno','--in-place',target],root);
+  assert.equal(cliBad.status,2);
+  assert.match(cliBad.stderr,/Unknown language "pythno"/);
+  assert.match(cliBad.stderr,/Valid languages:/);
+  assert.match(cliBad.stderr,/python/);
+  assert.equal(await readFile(target,'utf8'),original);
+
+  await writeFile(join(root,'.nocodecomments.json'),'{"language":"pythno"}');
+  const cfgBad=command(['--in-place',target],root);
+  assert.equal(cfgBad.status,2);
+  assert.match(cfgBad.stderr,/Configuration error: Unknown language "pythno"/);
+  assert.equal(await readFile(target,'utf8'),original);
+
+  // Explicit generic profile remains valid.
+  const explicitGeneric=command(['--language','generic'],root,'const x = 1; // drop\n');
+  assert.equal(explicitGeneric.status,0);
+  assert.equal(explicitGeneric.stdout,'const x = 1\n');
+}));
