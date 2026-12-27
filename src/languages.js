@@ -51,7 +51,7 @@ const profiles = {
   pascal:{name:'Pascal',extensions:['pas','pp','inc'],line:['//'],block:[['{','}'],['(*','*)']],strings:['"',"'"]},
   d:{nestedBlock:'/+',name:'D',extensions:['d'],line:['//'],block:[['/*','*/'],['/+','+/']],strings:['"',"'"]},
   solidity:{name:'Solidity',extensions:['sol'],line:['//'],block:[['/*','*/']],strings:['"',"'"]},
-  hcl:{name:'HCL/Terraform',extensions:['tf','tfvars','hcl'],line:['#','//'],block:[['/*','*/']],strings:['"']},
+  hcl:{name:'HCL/Terraform',hclTemplates:true,extensions:['tf','tfvars','tofu','hcl'],line:['#','//'],block:[['/*','*/']],strings:['"']},
   json:{name:'JSONC',extensions:['jsonc'],line:['//'],block:[['/*','*/']],strings:['"']},
   vb:{name:'Visual Basic',extensions:['vb','vbs','bas'],line:["'"],block:[],strings:['"'],keywordLine:['REM']},
   batch:{name:'Batch',extensions:['bat','cmd'],line:['::'],block:[],strings:['"'],keywordLine:['REM']},
@@ -60,7 +60,7 @@ const profiles = {
   'cobol-fixed':{name:'COBOL (fixed-format)',extensions:['cob','cbl'],line:['*>'],block:[],strings:['"',"'"],fixedFormat:{indicatorColumn:6,markers:['*','/']}},
   generic:{name:'Generic',extensions:[],line:['//','#','--',';'],block:[['/*','*/'],['<!--','-->']],strings:['"',"'"]}
 };
-const aliases={gitignore:'gitignore',properties:'properties',graphql:'graphql',gql:'graphql',editorconfig:'editorconfig',ini:'ini',cfg:'ini',cmake:'cmake',mk:'makefile',js:'javascript',jsx:'javascript',mjs:'javascript',cjs:'javascript',ts:'typescript',tsx:'typescript',mts:'typescript',cts:'typescript',html:'html',htm:'html',xml:'xml',py:'python',rb:'ruby',sh:'shell',bash:'shell',zsh:'shell',yml:'yaml',yaml:'yaml',ps1:'powershell',sql:'sql',cpp:'cpp',cxx:'cpp',cc:'cpp',hpp:'cpp',cu:'cpp',cuh:'cpp',cs:'csharp',rs:'rust',kt:'kotlin',kts:'kotlin',go:'go',swift:'swift',php:'php',scss:'scss',less:'less',m:'matlab',jl:'julia',nim:'nim'};
+const aliases={gitignore:'gitignore',properties:'properties',graphql:'graphql',gql:'graphql',editorconfig:'editorconfig',ini:'ini',cfg:'ini',cmake:'cmake',mk:'makefile',js:'javascript',jsx:'javascript',mjs:'javascript',cjs:'javascript',ts:'typescript',tsx:'typescript',mts:'typescript',cts:'typescript',html:'html',htm:'html',xml:'xml',py:'python',rb:'ruby',sh:'shell',bash:'shell',zsh:'shell',yml:'yaml',yaml:'yaml',ps1:'powershell',sql:'sql',cpp:'cpp',cxx:'cpp',cc:'cpp',hpp:'cpp',cu:'cpp',cuh:'cpp',cs:'csharp',rs:'rust',kt:'kotlin',kts:'kotlin',go:'go',swift:'swift',php:'php',scss:'scss',less:'less',m:'matlab',jl:'julia',nim:'nim',tf:'hcl',tfvars:'hcl',terraform:'hcl',tofu:'hcl',opentofu:'hcl'};
 export function getProfiles(){return Object.entries(profiles).map(([id,p])=>({id,name:p.name}));}
 export function resolveLanguage(language){if(!language)return profiles.generic;const key=aliases[language.toLowerCase()]||language.toLowerCase();return profiles[key]||profiles.generic;}
 export function detectLanguageByFilename(filename=''){const normalized=filename.toLowerCase().replaceAll('\\','/');const basename=normalized.split('/').pop();if(basename==='dockerfile'||basename.startsWith('dockerfile.'))return'dockerfile';if(basename==='makefile'||basename==='gnumakefile')return'makefile';if(basename==='cmakelists.txt')return'cmake';if(basename.startsWith('.env.'))return'dotenv';const extension=basename.includes('.')?basename.split('.').pop():'';if(aliases[extension])return aliases[extension];const direct=Object.entries(profiles).find(([,p])=>p.extensions.includes(extension));return direct?.[0]||'generic';}
