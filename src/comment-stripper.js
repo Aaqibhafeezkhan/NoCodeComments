@@ -1116,7 +1116,7 @@ function consumeHclTemplate(source, start) {
     }
     if (top.marker && source[i - 1] === '\n') {
       const end = lineEnd(source, i);
-      // Terraform ignores spaces around the closing word, with and without the dash in `<<-`.
+      // Only `<<-` permits indentation before the closing marker.
       if ((top.indented ? source.slice(i, end).trim() : source.slice(i, end)) === top.marker) {
         stack.pop();
         i = end;
