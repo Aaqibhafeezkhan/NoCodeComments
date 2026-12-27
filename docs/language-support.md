@@ -33,6 +33,10 @@ The canonical profile list lives in \`src/languages.js\`. Tests identify a repre
 - A `#` inside `$(...)` or `${...}`; GNU make before 4.3 starts a comment there.
 - A line with a comment directly after an even number of backslashes, such as `path\\# note`.
 
+## Shebang lines
+
+In profiles with `#` comments, such as Shell, Python, Ruby and Makefile, a first line such as `#!/usr/bin/env bash` stays unchanged, also after a byte order mark. The path has to be absolute. The same text on any other line is an ordinary comment and is removed.
+
 ## Python directives
 
 The Python profile keeps these comments, with their codes, because tools act on them:
