@@ -1082,6 +1082,63 @@ function consumeHeredoc(source, start) {
   return source.length;
 }
 
+const hclHeredocOpening = /<<-?([\p{ID_Start}_][\p{ID_Continue}-]*)\r?\n/uy;
+
+// Returns the end of the HCL string or heredoc at `start`, or `start` if there is none. `${...}` and
+// `%{...}` hold expressions with strings and heredocs of their own, so the open parts are kept on a stack.
+function consumeHclTemplate(source, start) {
+  const stack = [];
+  let i = start;
+  do {
+    const top = stack[stack.length - 1];
+    const char = source[i];
+    if (!top || top.depth) {
+      hclHeredocOpening.lastIndex = i;
+      const heredoc = char === '<' ? hclHeredocOpening.exec(source) : null;
+      if (heredoc) {
+        stack.push({ marker: heredoc[1] });
+        i += heredoc[0].length;
+      } else if (char === '"') {
+        stack.push({ quote: true });
+        i += 1;
+      } else if (!top) {
+        return start;
+      } else if (char === '#' || source.startsWith('//', i)) {
+        i = lineEnd(source, i);
+      } else if (source.startsWith('/*', i)) {
+        i = consumeBlockComment(source, i, '/*', '*/');
+      } else {
+        if (char === '{') top.depth += 1;
+        else if (char === '}' && --top.depth === 0) stack.pop();
+        i += 1;
+      }
+      continue;
+    }
+    if (top.marker && source[i - 1] === '\n') {
+      const end = lineEnd(source, i);
+      // Terraform ignores spaces around the closing word, with and without the dash in `<<-`.
+      if (source.slice(i, end).trim() === top.marker) {
+        stack.pop();
+        i = end;
+        continue;
+      }
+    }
+    if (source.startsWith('$${', i) || source.startsWith('%%{', i)) {
+      i += 3;
+    } else if (source.startsWith('${', i) || source.startsWith('%{', i)) {
+      stack.push({ depth: 1 });
+      i += 2;
+    } else if (top.quote && (char === '\r' || char === '\n')) {
+      break;
+    } else {
+      if (top.quote && char === '"') stack.pop();
+      i += top.quote && char === '\\' ? 2 : 1;
+    }
+  } while (stack.length && i < source.length);
+  // Keep the rest if something is not closed, rather than guessing where it ends.
+  return stack.length ? source.length : i;
+}
+
 function consumeDockerHeredoc(source, start) {
   // The second or third '<' of a here-string (<<<) is not an opener.
   if (source[start - 1] === '<') return start;
@@ -1713,6 +1770,14 @@ export function stripComments(code,language='generic'){
       output.push(code.slice(i, end));
       i = end;
       continue;
+    }
+    if (profile.hclTemplates && (code[i] === '"' || code[i] === '<')) {
+      const end = consumeHclTemplate(code, i);
+      if (end > i) {
+        output.push(code.slice(i, end));
+        i = end;
+        continue;
+      }
     }
     if(profile.dockerHeredoc&&code.startsWith('<<',i)){const end=consumeDockerHeredoc(code,i);if(end>i){output.push(code.slice(i,end));i=end;continue;}}
     if(profile.heredoc&&code.startsWith('<<<',i)){const end=consumeHeredoc(code,i);if(end>i){output.push(code.slice(i,end));i=end;continue;}}

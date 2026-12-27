@@ -14,6 +14,7 @@ NoCodeComments uses conservative lexical scanning. It is not a compiler, AST tra
 | Makefile | `#` | none | escaped `\\#`, recipes, `define` bodies, and `$(...)` or `${...}` |
 | CSS, HTML, XML, JSONC | profile-dependent | CSS/JSONC block comments; HTML/XML markup comments | quoted strings |
 | SCSS, Less | `//` | `/* ... */` | quoted strings, unquoted `url(...)` values, `//` after a URL scheme such as `https:`, custom property values, and Less inline JavaScript in backticks |
+| HCL (Terraform, OpenTofu) | `#`, `//` | `/* ... */` | quoted strings and heredocs, with their `${...}` and `%{...}` |
 | SQL | `--` | `/* ... */` | single/double quotes and PostgreSQL dollar quotes |
 | PL/SQL | `--` | `/* ... */` | single/double quotes |
 | TOML | `#` | none | basic and literal strings, including both multiline forms |
@@ -74,6 +75,10 @@ Files ending in `.pls`, `.pkb` or `.pks` select the PL/SQL profile, where `$$PLS
 ## Shell here-documents
 
 The Shell profile preserves the body of `<<EOF`, `<<'EOF'` and `<<"EOF"` through a line matching the delimiter exactly. With `<<-`, the scanner ignores leading tabs when matching the delimiter and keeps the original indentation in the output. It leaves substitutions inside the body untouched. If the closing line is missing, it preserves the remaining input.
+
+## Terraform and OpenTofu
+
+Files ending in `.tf`, `.tfvars`, `.tofu` or `.hcl` select the HCL profile. `--language` also accepts `terraform` and `opentofu`. The scanner keeps quoted strings and heredocs unchanged, so a script in a heredoc keeps its shebang and its own comments. It follows strings, braces and further heredocs inside `${...}` and `%{...}`, and leaves comments in there in place. As in Terraform, spaces around the closing word of a heredoc do not matter, with `<<EOT` and with `<<-EOT`. If a string, an interpolation or a heredoc is not closed, the scanner preserves the remaining input.
 
 ## Python strings
 
