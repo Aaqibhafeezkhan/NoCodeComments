@@ -1096,7 +1096,7 @@ function consumeHclTemplate(source, start) {
       hclHeredocOpening.lastIndex = i;
       const heredoc = char === '<' ? hclHeredocOpening.exec(source) : null;
       if (heredoc) {
-        stack.push({ marker: heredoc[1] });
+        stack.push({ marker: heredoc[1], indented: source[i + 2] === '-' });
         i += heredoc[0].length;
       } else if (char === '"') {
         stack.push({ quote: true });
@@ -1117,7 +1117,7 @@ function consumeHclTemplate(source, start) {
     if (top.marker && source[i - 1] === '\n') {
       const end = lineEnd(source, i);
       // Terraform ignores spaces around the closing word, with and without the dash in `<<-`.
-      if (source.slice(i, end).trim() === top.marker) {
+      if ((top.indented ? source.slice(i, end).trim() : source.slice(i, end)) === top.marker) {
         stack.pop();
         i = end;
         continue;
