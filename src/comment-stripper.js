@@ -660,6 +660,71 @@ function pythonDirectives(comment) {
   return kept;
 }
 
+const pythonFStringPrefix = /(?:^|[^\p{ID_Continue}])([rR]?[fFtT]|[fFtT][rR])$/u;
+
+// Returns the opening of the f-string or t-string whose quote is at `quote`, or null.
+function pythonFStringOpening(source, quote) {
+  const prefix = pythonFStringPrefix.exec(source.slice(Math.max(0, quote - 3), quote));
+  if (!prefix) return null;
+  return { delimiter: pythonDelimiter(source, quote), raw: /r/i.test(prefix[1]) };
+}
+
+function pythonDelimiter(source, quote) {
+  const triple = source[quote].repeat(3);
+  return source.startsWith(triple, quote) ? triple : source[quote];
+}
+
+// Returns the end of the f-string whose quote is at `start`. Since Python 3.12 its `{...}` fields can
+// hold any string, also with the same quotes, and comments. The open parts are kept on a stack.
+function consumePythonFString(source, start, opening) {
+  const stack = [opening];
+  let i = start + opening.delimiter.length;
+  while (stack.length && i < source.length) {
+    const top = stack[stack.length - 1];
+    const char = source[i];
+    if (top.delimiter || top.formatSpec) {
+      if (top.delimiter && source.startsWith(top.delimiter, i)) {
+        stack.pop();
+        i += top.delimiter.length;
+      } else if (top.delimiter && source.startsWith('{{', i)) {
+        i += 2;
+      } else if (char === '{') {
+        stack.push({ depth: 0 });
+        i += 1;
+      } else if (top.formatSpec && char === '}') {
+        stack.pop();
+        i += 1;
+      } else if (char === '\\') {
+        const name = top.delimiter && !top.raw && source.startsWith('\\N{', i) ? source.indexOf('}', i) : -1;
+        // A backslash does not escape the brace of a field.
+        i = name !== -1 ? name + 1 : i + (source[i + 1] === '{' ? 1 : 2);
+      } else if (top.delimiter?.length === 1 && (char === '\r' || char === '\n')) {
+        break;
+      } else {
+        i += 1;
+      }
+    } else if (char === '#') {
+      i = lineEnd(source, i);
+    } else if (char === '"' || char === "'") {
+      const nested = pythonFStringOpening(source, i);
+      if (nested) {
+        stack.push(nested);
+        i += nested.delimiter.length;
+      } else {
+        i = consumeString(source, i, pythonDelimiter(source, i));
+      }
+    } else {
+      if ('([{'.includes(char)) top.depth += 1;
+      else if (char === '}' && top.depth === 0) stack.pop();
+      else if (')]}'.includes(char)) top.depth -= 1;
+      else if (char === ':' && top.depth === 0) top.formatSpec = true;
+      i += 1;
+    }
+  }
+  // Keep the rest if something is not closed, rather than guessing where it ends.
+  return stack.length ? source.length : i;
+}
+
 function consumePairedLiteral(source, start, opening, closing, allowInterpolation) {
   const paired = opening !== closing;
   let depth = 1;
@@ -1754,6 +1819,15 @@ export function stripComments(code,language='generic'){
       output.push(code.slice(i, end));
       i = end;
       continue;
+    }
+    if (profile.pythonFStrings && (code[i] === '"' || code[i] === "'")) {
+      const opening = pythonFStringOpening(code, i);
+      if (opening) {
+        const end = consumePythonFString(code, i, opening);
+        output.push(code.slice(i, end));
+        i = end;
+        continue;
+      }
     }
     const triple=tripleStrings.find(d=>code.startsWith(d,i));
     if (triple) {
