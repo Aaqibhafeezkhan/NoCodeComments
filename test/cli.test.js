@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, writeFile, stat, chmod, readdir } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, stat, chmod, readdir, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -452,3 +452,64 @@ test('--json keeps summaries on stdout when stdin transformation will not run',(
     assert.doesNotMatch(result.stderr,/'version'|"version"/,args.join(' '));
   }
 });
+
+async function tree(root, files) {
+  for (const [name,text] of Object.entries(files)) {
+    await mkdir(join(root,name,'..'),{recursive:true});
+    await writeFile(join(root,name),text);
+  }
+}
+
+test('--report lists selected files and why the others are excluded, without reading or writing them',async()=>fixture(async root=>{
+  await tree(root,{
+    'src/a b.js':'// note\n', 'src/z.ts':'// note\n', 'src/both.gen.js':'// note\n', 'src/binary.js':'\0', 'src/logo.png':'x', 'src/.env':'KEY=1\n',
+    'src/lib/.nocodecommentsignore':'*.js\n!keep.js\n', 'src/lib/drop.js':'// note\n', 'src/lib/keep.js':'// note\n',
+    'outside/linked.js':'// note\n',
+  });
+  await symlink(join(root,'outside'),join(root,'src/link'),'junction');
+  const before=await readdir(root,{recursive:true});
+  const result=command(['--report','--dir','src','--exclude','**/*.gen.js'],root);
+  assert.equal(result.status,0,result.stderr);
+  assert.deepEqual(result.stdout.trimEnd().split('\n').map(line=>line.split('\t')),[
+    ['excluded','src/.env','dotenv files need --language dotenv'],
+    ['selected','src/a b.js','javascript'],
+    ['selected','src/binary.js','javascript'],
+    ['excluded','src/both.gen.js','matches --exclude **/*.gen.js'],
+    ['excluded','src/lib/.nocodecommentsignore','unsupported file type'],
+    ['excluded','src/lib/drop.js','ignored by lib/.nocodecommentsignore'],
+    ['selected','src/lib/keep.js','javascript'],
+    ['excluded','src/link','symbolic link'],
+    ['excluded','src/logo.png','unsupported file type'],
+    ['selected','src/z.ts','typescript'],
+  ].map(([state,name,note])=>[state,name.slice(4),note]));
+  assert.equal(result.stderr,'Selected: 4, excluded: 6\n');
+  assert.deepEqual(await readdir(root,{recursive:true}),before);
+  assert.equal(await readFile(join(root,'src/a b.js'),'utf8'),'// note\n');
+}));
+
+test('--report names the filter that decides: include, then exclude, then ignore files',async()=>fixture(async root=>{
+  await tree(root,{ '.nocodecommentsignore':'*.js\n', 'a.js':'', 'b.js':'', 'c.css':'' });
+  const result=command(['--report','--dir','.','--include','*.js','--exclude','a.js'],root);
+  assert.equal(result.stdout,'excluded\t.nocodecommentsignore\tdoes not match --include\nexcluded\ta.js\tmatches --exclude a.js\nexcluded\tb.js\tignored by .nocodecommentsignore\nexcluded\tc.css\tdoes not match --include\n');
+}));
+
+test('--report selects the same files as a scan',async()=>fixture(async root=>{
+  await tree(root,{ 'src/a.js':'// a\n', 'src/b.txt':'b\n', 'src/sub/c.py':'# c\n', 'src/sub/.nocodecommentsignore':'d.*\n', 'src/sub/d.js':'// d\n' });
+  const report=command(['--report','--dir','src'],root).stdout.trimEnd().split('\n').map(line=>line.split('\t'));
+  const scan=JSON.parse(command(['--check','--json','--dir','src'],root).stdout);
+  assert.deepEqual(report.filter(row=>row[0]==='selected').map(row=>row[1]),scan.checkedFiles.sort());
+  assert.deepEqual(report.filter(row=>row[0]==='excluded').map(row=>row[1]),scan.skippedFiles.sort());
+}));
+
+test('--report rejects options that process files, and a missing directory',async()=>fixture(async root=>{
+  assert.match(command(['--report'],root).stderr,/--report requires --dir/);
+  for (const args of [['--check'],['--dry-run'],['--in-place'],['--json'],['--output-dir','out'],['--output','out.js'],['a.js']]) {
+    const result=command(['--report','--dir','.',...args],root);
+    assert.equal(result.status,2,args.join(' '));
+    assert.match(result.stderr,/--report cannot be combined with/);
+    assert.doesNotMatch(result.stdout,/selected/);
+  }
+  const missing=command(['--report','--dir','missing'],root);
+  assert.equal(missing.status,3);
+  assert.equal(missing.stdout,'');
+}));
