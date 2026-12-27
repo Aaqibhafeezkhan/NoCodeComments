@@ -47,6 +47,12 @@ test('CLI transforms a file to a separate extension-preserving output',async()=>
   assert.equal(await readFile(join(root,'sample.stripped.js'),'utf8'),'const url=\"https://host//path\"; \n');
   assert.match(await readFile(input,'utf8'),/remove/);
 }));
+test('CLI keeps the shebang of a script',async()=>fixture(async root=>{
+  const input=join(root,'run.sh');
+  await writeFile(input,'\uFEFF#!/usr/bin/env bash\n# note\necho 1 # note\n');
+  assert.equal(command([input],root).status,0);
+  assert.equal(await readFile(join(root,'run.stripped.sh'),'utf8'),'\uFEFF#!/usr/bin/env bash\n\necho 1 \n');
+}));
 test('CLI sends stdin output only to stdout',()=>{
   const result=command(['--language','javascript'],tmpdir(),'const x=1; // remove\n');
   assert.equal(result.status,0);

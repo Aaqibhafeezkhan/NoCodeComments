@@ -1565,9 +1565,16 @@ function isGoDirective(source, start, end, buildLinesEnd) {
   return goDirective.test(comment) || (start < buildLinesEnd && goBuildLine.test(comment));
 }
 
+// The system reads the interpreter of a script from its first line. A byte order mark may come before it.
+const shebang = /^\uFEFF?#![ \t]*\/[^\r\n]*/;
+
 export function stripComments(code,language='generic'){
   if(typeof code!=='string'||code.length===0)return code;
   const profile=resolveLanguage(language),output=[];
+  if (profile.line.includes('#')) {
+    const line = shebang.exec(code);
+    if (line) return line[0] + stripComments(code.slice(line[0].length), language);
+  }
   if(profile.makefile)return stripMakefile(code);
   const lineTerminator=profile.unicodeLineTerminators?/[\r\n\u2028\u2029]/:/[\r\n]/;
   const shellHeredocs = profile === profiles.shell ? [] : null;
