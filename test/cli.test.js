@@ -543,3 +543,15 @@ test('rejects unknown explicit --language and config language before modifying f
   assert.equal(explicitGeneric.status,0);
   assert.equal(explicitGeneric.stdout,'const x = 1\n');
 }));
+
+test('Objective-C and MATLAB share .m, explicit CLI selection wins', async () => fixture(async root => {
+  const src = '@implementation Demo\nNSString *s = @"100%"; // remove\n@end\n';
+  const expected = src.replace('// remove', '');
+  assert.equal(command(['--filename','Demo.m'], root, src).stdout, expected);
+  assert.equal(command(['--filename','Demo.m','--language','matlab'], root, src).stdout, src);
+  await writeFile(join(root,'Demo.m'), src);
+  const result = command(['Demo.m','--output','output.m'], root);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(await readFile(join(root,'output.m'), 'utf8'), expected);
+  assert.equal(command(['--filename','calc.m'], root, 'x = 1; % trim').stdout, 'x = 1; ');
+}));

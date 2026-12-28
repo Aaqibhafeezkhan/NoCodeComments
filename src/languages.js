@@ -42,6 +42,7 @@ const profiles = {
   haskell:{nestedBlock:'{-',name:'Haskell',haskellPragmas:true,extensions:['hs','lhs'],line:['--'],block:[['{-','-}']],strings:['"',"'"]},
   julia:{nestedBlock:'#=',name:'Julia',extensions:['jl'],line:['#'],block:[['#=','=#']],strings:['"',"'"],triple:true},
   nim:{nestedBlock:'#[',name:'Nim',extensions:['nim'],line:['#'],block:[['#[',']#']],strings:['"',"'"]},
+  objectivec:{name:'Objective-C',extensions:['mm'],line:['//'],block:[['/*','*/']],strings:['"',"'"],cppRaw:true},
   matlab:{name:'MATLAB',extensions:['m'],line:['%'],block:[['%{','%}']],strings:['"',"'"]},
   fortran:{name:'Fortran',extensions:['f','f90','f95','f03','f08'],line:['!'],block:[],strings:['"',"'"]},
   commonlisp:{name:'Common Lisp',commonLisp:true,nestedBlock:'#|',extensions:['lisp','lsp','cl'],line:[';'],block:[['#|','|#']],strings:['"','|']},
@@ -66,7 +67,12 @@ export function getProfiles(){return Object.entries(profiles).map(([id,p])=>({id
 export function isKnownLanguage(language){if(typeof language!=='string'||!language.trim())return false;const key=language.trim().toLowerCase();return Object.hasOwn(profiles,key)||Object.hasOwn(aliases,key);}
 export function listValidLanguageIds(){return [...new Set([...Object.keys(profiles),...Object.keys(aliases)])].sort();}
 export function resolveLanguage(language){if(!language)return profiles.generic;const key=aliases[language.toLowerCase()]||language.toLowerCase();return profiles[key]||profiles.generic;}
-export function detectLanguageByFilename(filename=''){const normalized=filename.toLowerCase().replaceAll('\\','/');const basename=normalized.split('/').pop();if(basename==='dockerfile'||basename.startsWith('dockerfile.'))return'dockerfile';if(basename==='makefile'||basename==='gnumakefile')return'makefile';if(basename==='cmakelists.txt')return'cmake';if(basename.startsWith('.env.'))return'dotenv';const extension=basename.includes('.')?basename.split('.').pop():'';if(aliases[extension])return aliases[extension];const direct=Object.entries(profiles).find(([,p])=>p.extensions.includes(extension));return direct?.[0]||'generic';}
+export function detectLanguageByFilename(filename='', source=''){
+  // Shared extension: keep the MATLAB default without positive Objective-C evidence.
+  if (/\.m$/i.test(filename) && /^[ \t]*(?:#\s*import[ \t]+[<"]|@(?:implementation|interface|protocol)\s+[A-Za-z_])/m.test(source)) {
+    return 'objectivec';
+  }
+  const normalized=filename.toLowerCase().replaceAll('\\','/');const basename=normalized.split('/').pop();if(basename==='dockerfile'||basename.startsWith('dockerfile.'))return'dockerfile';if(basename==='makefile'||basename==='gnumakefile')return'makefile';if(basename==='cmakelists.txt')return'cmake';if(basename.startsWith('.env.'))return'dotenv';const extension=basename.includes('.')?basename.split('.').pop():'';if(aliases[extension])return aliases[extension];const direct=Object.entries(profiles).find(([,p])=>p.extensions.includes(extension));return direct?.[0]||'generic';}
 function mapShebangInterpreter(token){
   const name=token.replaceAll('\\','/').split('/').pop().toLowerCase();
   if(/^python(?:\d+(?:\.\d+)*)?$/.test(name))return'python';

@@ -37,6 +37,14 @@ The canonical profile list lives in \`src/languages.js\`. Tests identify a repre
 
 In profiles with `#` comments, such as Shell, Python, Ruby and Makefile, a first line such as `#!/usr/bin/env bash` stays unchanged, also after a byte order mark. The path has to be absolute. The same text on any other line is an ordinary comment and is removed.
 
+## Objective-C and MATLAB
+
+A shared .m file defaults to MATLAB unless a line starts with an Objective-C declaration
+(@interface, @implementation, @protocol) or an import directive with a quoted or angled path.
+The .mm extension selects the Objective-C profile. For ambiguous snippets, choose the profile
+in the editor or use --language objectivec or --language matlab on the command line.
+Filename-only reports cannot inspect source and keep the MATLAB default.
+
 ## Python directives
 
 The Python profile keeps these comments, with their codes, because tools act on them:
