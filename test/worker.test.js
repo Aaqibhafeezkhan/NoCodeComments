@@ -63,13 +63,32 @@ test('worker reports malformed messages and keeps working', async t => {
   assert.equal(worker.posted.at(-1).result, 'a ');
 });
 
-test('worker reports an error of the scanner with the request it belongs to', async t => {
+test('worker validates request IDs and languages before queueing, then recovers', async t => {
   const worker = await startWorker(t);
   worker.send({ type: 'strip', id: 7, source: 'a', language: 42 });
+  worker.send({ type: 'strip', id: 8, source: 'b', language: 'not-a-language' });
+  worker.send({ type: 'strip', id: { invalid: true }, source: 'c', language: 'javascript' });
+  worker.send({ type: 'strip', id: 9, source: 'a // b', language: 'javascript' });
   await worker.idle();
-  const answer = worker.posted.at(-1);
-  assert.deepEqual([answer.id, answer.source, answer.result], [7, 'a', undefined]);
-  assert.match(answer.error, /\S/);
+
+  assert.deepEqual(worker.posted.slice(0, 3), [
+    { id: 7, error: 'Malformed worker request' },
+    { id: 8, error: 'Malformed worker request' },
+    { error: 'Malformed worker request' },
+  ]);
+  assert.deepEqual(worker.posted.slice(3).map(message => [message.type, message.id, message.result]), [
+    ['started', 9, undefined],
+    [undefined, 9, 'a '],
+  ]);
+});
+
+test('worker accepts the legacy request without a type or explicit language', async t => {
+  const worker = await startWorker(t);
+  worker.send({ id: 10, source: 'a // b' });
+  await worker.idle();
+  assert.deepEqual(worker.posted, [
+    { id: 10, source: 'a // b', language: undefined, result: 'a ' },
+  ]);
 });
 
 test('the browser entry point parses as an ES module', () => {
