@@ -1682,7 +1682,7 @@ function markdownCodeSpanEnd(source, start) {
 export function stripComments(code,language='generic'){
   if(typeof code!=='string'||code.length===0)return code;
   const profile=resolveLanguage(language),output=[];
-  if (profile.line.includes('#')) {
+  if (profile.line.includes('#') || profile === profiles.javascript || profile === profiles.typescript || profile === profiles.erlang) {
     const line = shebang.exec(code);
     if (line) return line[0] + stripComments(code.slice(line[0].length), language);
   }
