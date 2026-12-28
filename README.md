@@ -70,7 +70,9 @@ A single file is written to a separate `.stripped` output by default; the origin
 
 Repeat `--include` and `--exclude` options to filter project scans. Excludes win over includes. Patterns support `*`, `?`, and `**`. Nested `.nocodecommentsignore` files may exclude paths and use `!` to re-include later entries within that ignore file. Symlinks are skipped and files containing NUL bytes are rejected as binary.
 
-For stdin, use `nocodecomments --filename config.toml` to infer a profile without opening the named file. An explicit `--language` or configured language takes precedence. Unknown extensions use the generic profile. Do not combine this hint with a file argument or `--dir`.
+For stdin, use `nocodecomments --filename config.toml` to infer a profile without opening the named file. Do not combine this hint with a file argument or `--dir`.
+
+An explicit `--language` or configured language takes precedence over the filename. For stdin and single files without a recognized filename, the CLI checks for a shebang such as `#!/usr/bin/env -S python3 -u` before falling back to the generic profile. It reads the interpreter name without running it. Directory scans still select files by name.
 
 An optional versioned `.nocodecomments.json` config supports `language`, `include`, `exclude`, and `ignoreFile`. Explicit command-line values override config defaults. The CLI writes transformed source to stdout only in stdin mode; diagnostics are sent to stderr.
 

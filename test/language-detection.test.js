@@ -106,6 +106,12 @@ test('common direct, env, and env -S shebangs detect language and preserve the s
   );
 });
 
+test('env -S uses the interpreter, not an option value or a later argument', () => {
+  assert.equal(detectLanguageByContent('#!/usr/bin/env  -S  node --no-warnings\r\n'), 'javascript');
+  assert.equal(detectLanguageByContent('#!/usr/bin/env -S -u node /usr/bin/python3.12 -u\n'), 'python');
+  assert.equal(detectLanguageByContent('#!/usr/bin/env -S unknown node\n'), 'generic');
+});
+
 test('Objective-C needs strong evidence in a shared .m file', () => {
   for (const source of ['#import <Foundation/Foundation.h>', '@implementation AppDelegate', '  @interface Item : NSObject']) {
     assert.equal(detectLanguageByFilename('src/Thing.M', source), 'objectivec');

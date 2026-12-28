@@ -89,7 +89,7 @@ function mapShebangInterpreter(token){
   if(name==='escript')return'erlang';
   return null;
 }
-function detectLanguageByShebang(code){
+export function detectLanguageByShebang(code){
   const match=/^\uFEFF?#![ \t]*(\/[^\r\n]*)/.exec(code);
   if(!match)return null;
   const parts=match[1].trim().split(/\s+/).filter(Boolean);

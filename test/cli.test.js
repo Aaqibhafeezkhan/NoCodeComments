@@ -339,6 +339,32 @@ test('file and directory inputs keep the BOM and reject invalid UTF-8 before wri
   await assert.rejects(stat(join(dest, 'bad.js')), { code: 'ENOENT' });
 }));
 
+test('stdin uses env -S without treating JavaScript semicolons as comments',()=>{
+  const header='#!/usr/bin/env  -S  node --no-warnings\r\n';
+  const input=header+'let x = 3; x++; // note\r\n';
+  const result=command([],undefined,input);
+  assert.equal(result.status,0,result.stderr);
+  assert.equal(result.stdout,header+'let x = 3; x++; \r\n');
+});
+
+test('a shebang preserves Python floor division in extensionless files',async()=>fixture(async root=>{
+  for(const header of ['#!/usr/bin/env -S python3 -u\n','#!/usr/bin/python3 -u\n']){
+    await writeFile(join(root,'run'),header+'print(7 // 2) # note\n');
+    const result=command(['run','--output','out'],root);
+    assert.equal(result.status,0,result.stderr);
+    assert.equal(await readFile(join(root,'out'),'utf8'),header+'print(7 // 2) \n');
+  }
+}));
+
+test('a known filename or explicit language takes priority over the shebang',()=>{
+  const input='#!/usr/bin/env -S node\nprint(7 // 2) # note\n';
+  for(const args of [['--filename','example.py'],['--language','python']]){
+    const result=command(args,undefined,input);
+    assert.equal(result.status,0,result.stderr);
+    assert.equal(result.stdout,'#!/usr/bin/env -S node\nprint(7 // 2) \n');
+  }
+});
+
 test('stdin filename selects a profile without reading a file',async()=>fixture(async root=>{
   const input='name = "demo" # note\n';
   const run=args=>command(args,root,input);

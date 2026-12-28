@@ -2,7 +2,7 @@
 import { readFile, writeFile, mkdir, readdir, stat, lstat, chmod, copyFile, rename, unlink, utimes } from 'node:fs/promises';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { stripComments } from '../src/comment-stripper.js';
-import { detectLanguageByFilename, isKnownLanguage, listValidLanguageIds, profiles } from '../src/languages.js';
+import { detectLanguageByFilename, detectLanguageByShebang, isKnownLanguage, listValidLanguageIds, profiles } from '../src/languages.js';
 
 const VERSION = '2.1.0';
 const EXIT = { success: 0, changed: 1, arguments: 2, io: 3, processing: 4 };
@@ -211,6 +211,12 @@ async function atomicWrite(path, content, mode) {
   }
 }
 
+function inferLanguage(filename, source) {
+  const language = detectLanguageByFilename(filename, source);
+  if (language !== 'generic') return language;
+  return detectLanguageByShebang(source.slice(0, 12000)) || 'generic';
+}
+
 function transformSource(source, language) {
   try {
     return stripComments(source, language);
@@ -300,7 +306,7 @@ async function processFile(input, output, options, report, name) {
   } catch {
     throw new Error(`Invalid UTF-8 in ${input}`);
   }
-  const language=options.language||detectLanguageByFilename(input,source);
+  const language=options.language||inferLanguage(input,source);
   const result=transformSource(source,language);
   if(options.check) {
     report.checked(name,source!==result);
@@ -407,7 +413,7 @@ async function run(report) {
     let source='';
     for await (const chunk of process.stdin) source+=chunk;
     if(!source) { report.note('No input received on stdin.\n'); return EXIT.success; }
-    const language=options.language||detectLanguageByFilename(options.filename,source);
+    const language=options.language||inferLanguage(options.filename,source);
     const result=transformSource(source,language);
     report.checked(options.filename||'stdin',source!==result);
     if(options.check) return checkResult('stdin',source,result,report);
