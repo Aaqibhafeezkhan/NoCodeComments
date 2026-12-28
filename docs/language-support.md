@@ -11,6 +11,7 @@ NoCodeComments uses conservative lexical scanning. It is not a compiler, AST tra
 | Rust | `//` | `/* ... */` | characters, quoted strings, raw strings (`r#"..."#`) and raw byte strings (`br##"..."##`) |
 | Java, C, C#, Go, Swift, Kotlin, Scala, Dart, Groovy, D, Solidity | \`//\` | \`/* ... */\` | single/double quotes |
 | Python, Ruby, Perl, R, Shell, PowerShell, YAML, Dockerfile, Elixir | \`#\` or language-specific | profile-dependent | single/double quotes; Python triple strings; YAML literal (`\|`) and folded (`>`) block scalars |
+| Starlark (`.bzl`, `.star`) | `#` | none | single, double, and triple-quoted strings, including raw strings |
 | Makefile | `#` | none | escaped `\\#`, recipes, `define` bodies, and `$(...)` or `${...}` |
 | CSS, HTML, XML, JSONC | profile-dependent | CSS/JSONC block comments; HTML/XML markup comments | quoted strings |
 | SCSS, Less | `//` | `/* ... */` | quoted strings, unquoted `url(...)` values, `//` after a URL scheme such as `https:`, custom property values, and Less inline JavaScript in backticks |

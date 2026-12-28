@@ -20,6 +20,7 @@ const profiles = {
   xml:{name:'XML',extensions:['xml','xsd','xsl','svg'],line:[],block:[['<!--','-->']],strings:['"',"'"]},
   markdown:{name:'Markdown',markdownCode:true,extensions:['md','markdown','mdown'],line:[],block:[['<!--','-->']],strings:[]},
   python:{name:'Python',pythonDirectives:true,pythonFStrings:true,extensions:['py','pyw'],line:['#'],block:[],strings:['"',"'"],triple:true},
+  starlark:{name:'Starlark',extensions:['bzl','star'],line:['#'],block:[],strings:['"',"'"],triple:true},
   ruby:{name:'Ruby',rubyPercentLiterals:true,extensions:['rb','rake','gemspec'],line:['#'],block:[['=begin','=end']],strings:['"',"'"]},
   perl:{name:'Perl',extensions:['pl','pm'],line:['#'],block:[],strings:['"',"'"],regex:true},
   r:{name:'R',extensions:['r','rmd'],line:['#'],block:[],strings:['"',"'"]},

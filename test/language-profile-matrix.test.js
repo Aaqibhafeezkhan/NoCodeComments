@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { profiles } from '../src/languages.js';
+import { detectLanguageByFilename, getProfiles, profiles } from '../src/languages.js';
 import { stripComments } from '../src/comment-stripper.js';
 
 test('dotenv strips comments while preserving quoted hashes and URL fragments', () => {
@@ -24,6 +24,41 @@ test('dotenv keeps multiline and unterminated quoted values intact', () => {
 test('TOML keeps hashes in quoted keys and values', () => {
   const source = "# section\r\n\"key#1\" = 'value#2\\' # note\r\n";
   assert.equal(stripComments(source, 'toml'), "\r\n\"key#1\" = 'value#2\\' \r\n");
+});
+
+test('Starlark has a discoverable profile and matches .bzl and .star files', () => {
+  assert.deepEqual(getProfiles().find(profile => profile.id === 'starlark'), {
+    id: 'starlark', name: 'Starlark',
+  });
+  assert.equal(detectLanguageByFilename('rules/build.bzl'), 'starlark');
+  assert.equal(detectLanguageByFilename('rules\\BUILD.STAR'), 'starlark');
+  assert.equal(detectLanguageByFilename('rules/build.py'), 'python');
+});
+
+test('Starlark strips # comments while preserving strings and floor division', () => {
+  const statements = [
+    'label = "//pkg:target#name"',
+    "text = 'it\\'s #literal'",
+    'pattern = r"say \\"hi\\" #literal"',
+    'size = 8 // 2',
+    'value = 1',
+  ];
+  const source = '# setup\r\n' + statements.map(statement => statement + ' # noqa\r\n').join('');
+  const expected = '\r\n' + statements.map(statement => statement + ' \r\n').join('');
+  assert.equal(stripComments(source, 'starlark'), expected);
+});
+
+test('Starlark preserves both forms of triple-quoted docstrings', () => {
+  for (const quote of ['"', "'"]) {
+    const delimiter = quote.repeat(3);
+    const literal = `${delimiter}First line\n${quote.repeat(2)} # inside\n${delimiter}`;
+    const source = `${literal} # outside\n# remove\nvalue = 1 # trailing`;
+    const expected = `${literal} \n\nvalue = 1 `;
+    assert.equal(stripComments(source, 'starlark'), expected);
+
+    const unfinished = `text = ${delimiter}first line\n${quote} # still inside`;
+    assert.equal(stripComments(unfinished, 'starlark'), unfinished);
+  }
 });
 
 test('every registered language profile has a representative delimiter regression',()=>{
