@@ -96,4 +96,12 @@ test('common direct, env, and env -S shebangs detect language and preserve the s
     stripComments(nodeScript, detectLanguageByContent(nodeScript)),
     '#!/usr/bin/env node\n\nconsole.log("ok");\n',
   );
+
+  const escript = '#!/usr/bin/env escript\n% remove\nmain(_) -> ok.\n';
+  const escriptLang = detectLanguageByContent(escript);
+  assert.equal(escriptLang, 'erlang');
+  assert.equal(
+    stripComments(escript, escriptLang),
+    '#!/usr/bin/env escript\n\nmain(_) -> ok.\n',
+  );
 });
