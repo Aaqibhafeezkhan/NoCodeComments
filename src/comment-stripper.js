@@ -1636,6 +1636,49 @@ const sourceMapDirective = /^(?:\/\/[#@]\s*sourceMappingURL=\S+\s*|\/\*[#@]\s*so
 // The system reads the interpreter of a script from its first line. A byte order mark may come before it.
 const shebang = /^\uFEFF?#![ \t]*\/[^\r\n]*/;
 
+// Markdown fenced code blocks and inline code spans must survive untouched so
+// comment-looking text inside them is never treated as prose.
+function markdownFenceStart(source, start) {
+  if (start > 0 && source[start - 1] !== '\n') return null;
+  const rest = source.slice(start);
+  const open = /^ {0,3}(`{3,}|~{3,})/.exec(rest);
+  if (!open) return null;
+  const marker = open[1][0];
+  const length = open[1].length;
+  const firstBreak = rest.indexOf('\n');
+  if (firstBreak === -1) return { end: source.length };
+  const closing = new RegExp('^ {0,3}' + marker + '{' + length + ',}[ \\t]*\\r?$');
+  let pos = firstBreak + 1;
+  while (pos <= rest.length) {
+    const lineBreak = rest.indexOf('\n', pos);
+    const line = rest.slice(pos, lineBreak === -1 ? rest.length : lineBreak);
+    if (closing.test(line)) {
+      return { end: start + (lineBreak === -1 ? rest.length : lineBreak + 1) };
+    }
+    if (lineBreak === -1) break;
+    pos = lineBreak + 1;
+  }
+  return { end: source.length };
+}
+
+function markdownCodeSpanEnd(source, start) {
+  let run = 1;
+  while (source[start + run] === '`') run += 1;
+  let i = start + run;
+  while (i < source.length) {
+    if (source[i] === '\n' && (source[i + 1] === '\n' || (source[i + 1] === '\r' && source[i + 2] === '\n'))) break;
+    if (source[i] === '`') {
+      let closeRun = 1;
+      while (source[i + closeRun] === '`') closeRun += 1;
+      if (closeRun === run) return i + closeRun;
+      i += closeRun;
+      continue;
+    }
+    i += 1;
+  }
+  return -1;
+}
+
 export function stripComments(code,language='generic'){
   if(typeof code!=='string'||code.length===0)return code;
   const profile=resolveLanguage(language),output=[];
@@ -1667,6 +1710,14 @@ export function stripComments(code,language='generic'){
     }
   }
   while(i<code.length){
+    if (profile.markdownCode) {
+      const fence = markdownFenceStart(code, i);
+      if (fence) { output.push(code.slice(i, fence.end)); i = fence.end; continue; }
+      if (code[i] === '`') {
+        const spanEnd = markdownCodeSpanEnd(code, i);
+        if (spanEnd > i) { output.push(code.slice(i, spanEnd)); i = spanEnd; continue; }
+      }
+    }
     if (profile.commonLisp) {
       // Characters such as #\; and escapes such as \| are not delimiters.
       const escape = code.startsWith('#\\', i) ? 3 : code[i] === '\\' ? 2 : 0;
