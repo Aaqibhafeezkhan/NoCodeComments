@@ -18,6 +18,7 @@ const profiles = {
   less:{name:'Less',cssUrls:true,extensions:['less'],line:['//'],block:[['/*','*/']],strings:['"',"'",'`']},
   html:{name:'HTML',extensions:['html','htm','xhtml'],line:[],block:[['<!--','-->']],strings:['"',"'"]},
   xml:{name:'XML',extensions:['xml','xsd','xsl','svg'],line:[],block:[['<!--','-->']],strings:['"',"'"]},
+  markdown:{name:'Markdown',markdownCode:true,extensions:['md','markdown','mdown'],line:[],block:[['<!--','-->']],strings:[]},
   python:{name:'Python',pythonDirectives:true,pythonFStrings:true,extensions:['py','pyw'],line:['#'],block:[],strings:['"',"'"],triple:true},
   ruby:{name:'Ruby',rubyPercentLiterals:true,extensions:['rb','rake','gemspec'],line:['#'],block:[['=begin','=end']],strings:['"',"'"]},
   perl:{name:'Perl',extensions:['pl','pm'],line:['#'],block:[],strings:['"',"'"],regex:true},
@@ -61,7 +62,7 @@ const profiles = {
   'cobol-fixed':{name:'COBOL (fixed-format)',extensions:['cob','cbl'],line:['*>'],block:[],strings:['"',"'"],fixedFormat:{indicatorColumn:6,markers:['*','/']}},
   generic:{name:'Generic',extensions:[],line:['//','#','--',';'],block:[['/*','*/'],['<!--','-->']],strings:['"',"'"]}
 };
-const aliases={gitignore:'gitignore',properties:'properties',graphql:'graphql',gql:'graphql',editorconfig:'editorconfig',ini:'ini',cfg:'ini',cmake:'cmake',mk:'makefile',js:'javascript',jsx:'javascript',mjs:'javascript',cjs:'javascript',ts:'typescript',tsx:'typescript',mts:'typescript',cts:'typescript',html:'html',htm:'html',xml:'xml',py:'python',rb:'ruby',sh:'shell',bash:'shell',zsh:'shell',yml:'yaml',yaml:'yaml',ps1:'powershell',sql:'sql',cpp:'cpp',cxx:'cpp',cc:'cpp',hpp:'cpp',cu:'cpp',cuh:'cpp',cs:'csharp',rs:'rust',kt:'kotlin',kts:'kotlin',go:'go',swift:'swift',php:'php',scss:'scss',less:'less',m:'matlab',jl:'julia',nim:'nim',tf:'hcl',tfvars:'hcl',terraform:'hcl',tofu:'hcl',opentofu:'hcl'};
+const aliases={gitignore:'gitignore',properties:'properties',graphql:'graphql',gql:'graphql',editorconfig:'editorconfig',ini:'ini',cfg:'ini',cmake:'cmake',mk:'makefile',js:'javascript',jsx:'javascript',mjs:'javascript',cjs:'javascript',ts:'typescript',tsx:'typescript',mts:'typescript',cts:'typescript',html:'html',htm:'html',md:'markdown',markdown:'markdown',mdown:'markdown',xml:'xml',py:'python',rb:'ruby',sh:'shell',bash:'shell',zsh:'shell',yml:'yaml',yaml:'yaml',ps1:'powershell',sql:'sql',cpp:'cpp',cxx:'cpp',cc:'cpp',hpp:'cpp',cu:'cpp',cuh:'cpp',cs:'csharp',rs:'rust',kt:'kotlin',kts:'kotlin',go:'go',swift:'swift',php:'php',scss:'scss',less:'less',m:'matlab',jl:'julia',nim:'nim',tf:'hcl',tfvars:'hcl',terraform:'hcl',tofu:'hcl',opentofu:'hcl'};
 export function getProfiles(){return Object.entries(profiles).map(([id,p])=>({id,name:p.name}));}
 export function isKnownLanguage(language){if(typeof language!=='string'||!language.trim())return false;const key=language.trim().toLowerCase();return Object.hasOwn(profiles,key)||Object.hasOwn(aliases,key);}
 export function listValidLanguageIds(){return [...new Set([...Object.keys(profiles),...Object.keys(aliases)])].sort();}
@@ -72,8 +73,44 @@ export function detectLanguageByFilename(filename='', source=''){
     return 'objectivec';
   }
   const normalized=filename.toLowerCase().replaceAll('\\','/');const basename=normalized.split('/').pop();if(basename==='dockerfile'||basename.startsWith('dockerfile.'))return'dockerfile';if(basename==='makefile'||basename==='gnumakefile')return'makefile';if(basename==='cmakelists.txt')return'cmake';if(basename.startsWith('.env.'))return'dotenv';const extension=basename.includes('.')?basename.split('.').pop():'';if(aliases[extension])return aliases[extension];const direct=Object.entries(profiles).find(([,p])=>p.extensions.includes(extension));return direct?.[0]||'generic';}
+function mapShebangInterpreter(token){
+  const name=token.replaceAll('\\','/').split('/').pop().toLowerCase();
+  if(/^python(?:\d+(?:\.\d+)*)?$/.test(name))return'python';
+  if(name==='node'||name==='nodejs')return'javascript';
+  if(['sh','bash','zsh','dash','ash','ksh','fish'].includes(name))return'shell';
+  if(/^ruby(?:\d+(?:\.\d+)*)?$/.test(name))return'ruby';
+  if(/^perl(?:\d+(?:\.\d+)*)?$/.test(name))return'perl';
+  if(/^php(?:\d+(?:\.\d+)*)?$/.test(name))return'php';
+  if(/^lua(?:\d+(?:\.\d+)*)?$/.test(name))return'lua';
+  if(name==='rscript')return'r';
+  if(name==='pwsh'||name==='powershell')return'powershell';
+  if(name==='julia')return'julia';
+  if(name==='elixir')return'elixir';
+  if(name==='escript')return'erlang';
+  return null;
+}
+function detectLanguageByShebang(code){
+  const match=/^\uFEFF?#![ \t]*(\/[^\r\n]*)/.exec(code);
+  if(!match)return null;
+  const parts=match[1].trim().split(/\s+/).filter(Boolean);
+  if(!parts.length)return null;
+  const bin=parts[0].split('/').pop().toLowerCase();
+  if(bin!=='env')return mapShebangInterpreter(parts[0]);
+  for(let i=1;i<parts.length;i++){
+    const part=parts[i];
+    if(part==='--'){return i+1<parts.length?mapShebangInterpreter(parts[i+1]):null;}
+    if(part==='-S'||part==='--split-string'||part==='-i'||part==='--ignore-environment'||part==='-0'||part==='--null')continue;
+    if((part==='-u'||part==='--unset'||part==='-C'||part==='--chdir')&&i+1<parts.length){i++;continue;}
+    if(part.startsWith('-'))continue;
+    if(/^[A-Za-z_]\w*=/.test(part))continue;
+    return mapShebangInterpreter(part);
+  }
+  return null;
+}
 export function detectLanguageByContent(code){
   const s=code.slice(0,12000);
+  const shebang=detectLanguageByShebang(s);
+  if(shebang)return shebang;
   if(/^\s*(?:query|mutation|subscription|fragment)\b[\s\S]*?\{/m.test(s)||/^\s*(?:type|input|interface|enum|union|scalar|schema|directive)\s+[A-Za-z_]\w*\s*\{/m.test(s))return'graphql';
   if(/^\s*(<\?xml|<!DOCTYPE|<html\b)/i.test(s))return'html';
   if(/^\s*(package\s+[\w.]+\s*;|public\s+(?:final\s+)?class\s+)/m.test(s))return'java';
