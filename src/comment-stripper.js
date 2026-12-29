@@ -1565,7 +1565,7 @@ function scanMakefileLine(line, state) {
   return { text: line, next: 'scan' };
 }
 
-function stripMakefile(source) {
+function stripMakefile(source, preserveLicense = false) {
   const output = [];
   const parts = source.split(/(\r\n|\r|\n)/);
   let recipePrefix = '\t';
@@ -1596,6 +1596,7 @@ function stripMakefile(source) {
       if (!next && (line[0] === '\t' || line[0] === recipePrefix)) next = 'keep';
       else ({ text, next } = scanMakefileLine(line, state));
     }
+    if (preserveLicense && !next && /^\s*#/.test(line) && isLicenseComment(line)) text = line;
     output.push(text, parts[index + 1] ?? '');
     if (!makefileLineContinues(line)) next = '';
   }
@@ -1679,14 +1680,31 @@ function markdownCodeSpanEnd(source, start) {
   return -1;
 }
 
-export function stripComments(code,language='generic'){
+
+// Clearly defined licence-comment forms kept only with { preserveLicense: true }:
+// SPDX tags, copyright notices, "Licensed under ... License", @license/@preserve/
+// @copyright tags, and bang comments such as /*! ... */. A passing mention of the
+// word "license" or "copyright" is not enough.
+const licenseCommentPatterns = [
+  /\bSPDX-(?:License-Identifier|FileCopyrightText|FileContributor)\s*:/i,
+  /\bcopyright[ \t]*(?:\(c\)|©|\d{4})|©[ \t]*\d{4}/i,
+  /\blicensed under[ \t]+(?:the[ \t]+)?[\w.+-]+(?:[ \t]+[\w.+-]+){0,4}?[ \t]+licen[cs]e\b/i,
+  /@(?:license|preserve|copyright)\b/i,
+];
+export function isLicenseComment(comment) {
+  if (/^(?:\/\*+!|<!--!|\/\*!)/.test(comment)) return true;
+  return licenseCommentPatterns.some((pattern) => pattern.test(comment));
+}
+
+export function stripComments(code,language='generic',options={}){
+  const preserveLicense=Boolean(options?.preserveLicense);
   if(typeof code!=='string'||code.length===0)return code;
   const profile=resolveLanguage(language),output=[];
   if (profile.line.includes('#') || profile === profiles.javascript || profile === profiles.typescript || profile === profiles.erlang) {
     const line = shebang.exec(code);
-    if (line) return line[0] + stripComments(code.slice(line[0].length), language);
+    if (line) return line[0] + stripComments(code.slice(line[0].length), language, options);
   }
-  if(profile.makefile)return stripMakefile(code);
+  if(profile.makefile)return stripMakefile(code, preserveLicense);
   const lineTerminator=profile.unicodeLineTerminators?/[\r\n\u2028\u2029]/:/[\r\n]/;
   const shellHeredocs = profile === profiles.shell ? [] : null;
   let arithmeticDepth = 0;
@@ -1732,7 +1750,8 @@ export function stripComments(code,language='generic'){
           output.push(code.slice(i));
           break;
         }
-        appendLineBreaks(code, i, end, output);
+        if (preserveLicense && isLicenseComment(code.slice(i, end))) output.push(code.slice(i, end));
+        else appendLineBreaks(code, i, end, output);
         i = commonLispCommentEnd = end;
         continue;
       }
@@ -1746,7 +1765,8 @@ export function stripComments(code,language='generic'){
     if (profile.cmake && code.startsWith('#[', i)) {
       const end = consumeBracketArgument(code, i, true);
       if (end > i) {
-        appendLineBreaks(code, i, end, output);
+        if (preserveLicense && isLicenseComment(code.slice(i, end))) output.push(code.slice(i, end));
+        else appendLineBreaks(code, i, end, output);
         i = end;
         continue;
       }
@@ -2001,7 +2021,8 @@ export function stripComments(code,language='generic'){
       if (canRemoveJsxComment) {
         const end = consumeJsxCommentContainer(code, i);
         if (end > i) {
-          appendLineBreaks(code, i, end, output, profile.unicodeLineTerminators);
+          if (preserveLicense && isLicenseComment(code.slice(i, end))) output.push(code.slice(i, end));
+          else appendLineBreaks(code, i, end, output, profile.unicodeLineTerminators);
           i = end;
           continue;
         }
@@ -2052,20 +2073,21 @@ export function stripComments(code,language='generic'){
         // keep the line break so record sequence stays stable.
         let end = i;
         while (end < code.length && !lineTerminator.test(code[end])) end += 1;
+        if (preserveLicense && isLicenseComment(code.slice(i, end))) output.push(code.slice(i, end));
         i = end;
         continue;
       }
     }
     if (profile.pythonDirectives && code[i] === '#') {
       const end = lineEnd(code, i);
-      output.push(pythonDirectives(code.slice(i, end)));
+      output.push(preserveLicense && isLicenseComment(code.slice(i, end)) ? code.slice(i, end) : pythonDirectives(code.slice(i, end)));
       i = end;
       continue;
     }
     let matched=false;
     for(const [opening,closing] of profile.block.slice().sort((a,b)=>b[0].length-a[0].length)){
       if(!code.startsWith(opening,i))continue;
-      const end=consumeBlockComment(code,i,opening,closing,profile.nestedBlock===opening);if(profile.sourceMaps&&sourceMapDirective.test(code.slice(i,end)))output.push(code.slice(i,end));else appendLineBreaks(code,i,end,output,profile.unicodeLineTerminators);i=end;matched=true;break;
+      const end=consumeBlockComment(code,i,opening,closing,profile.nestedBlock===opening);if((profile.sourceMaps&&sourceMapDirective.test(code.slice(i,end)))||(preserveLicense&&isLicenseComment(code.slice(i,end))))output.push(code.slice(i,end));else appendLineBreaks(code,i,end,output,profile.unicodeLineTerminators);i=end;matched=true;break;
     }
     if(matched)continue;
     let lineMarker=matchesLineMarker(code,i,profile.line);
@@ -2074,8 +2096,8 @@ export function stripComments(code,language='generic'){
       if (!/^[ \t]*$/.test(code.slice(lineStart, i))) lineMarker = '';
       if (lineMarker && profile.continuationAwareWholeLineComments && isContinuedPropertiesLine(code, lineStart)) lineMarker = '';
     }
-    if(lineMarker){let end=i+lineMarker.length;while(end<code.length&&!lineTerminator.test(code[end]))end+=1;if((profile.goDirectives&&isGoDirective(code,i,end,goBuildEnd))||(profile.sourceMaps&&sourceMapDirective.test(code.slice(i,end))))output.push(code.slice(i,end));i=end;continue;}
-    if(profile.keywordLine){const keyword=profile.keywordLine.find(item=>keywordCommentStart(code,i,item));if(keyword){let end=i+keyword.length;while(end<code.length&&!/\r|\n/.test(code[end]))end+=1;i=end;continue;}}
+    if(lineMarker){let end=i+lineMarker.length;while(end<code.length&&!lineTerminator.test(code[end]))end+=1;if((profile.goDirectives&&isGoDirective(code,i,end,goBuildEnd))||(profile.sourceMaps&&sourceMapDirective.test(code.slice(i,end)))||(preserveLicense&&isLicenseComment(code.slice(i,end))))output.push(code.slice(i,end));i=end;continue;}
+    if(profile.keywordLine){const keyword=profile.keywordLine.find(item=>keywordCommentStart(code,i,item));if(keyword){let end=i+keyword.length;while(end<code.length&&!/\r|\n/.test(code[end]))end+=1;if(preserveLicense&&isLicenseComment(code.slice(i,end)))output.push(code.slice(i,end));i=end;continue;}}
     output.push(code[i]);i+=1;
   }
   return output.join('');
