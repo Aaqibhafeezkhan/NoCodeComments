@@ -23,7 +23,8 @@ const profiles = {
   starlark:{name:'Starlark',extensions:['bzl','star'],line:['#'],block:[],strings:['"',"'"],triple:true},
   ruby:{name:'Ruby',rubyPercentLiterals:true,extensions:['rb','rake','gemspec'],line:['#'],block:[['=begin','=end']],strings:['"',"'"]},
   perl:{name:'Perl',extensions:['pl','pm'],line:['#'],block:[],strings:['"',"'"],regex:true},
-  r:{name:'R',extensions:['r','rmd'],line:['#'],block:[],strings:['"',"'"]},
+  r:{name:'R',extensions:['r'],line:['#'],block:[],strings:['"',"'",'`']},
+  rmarkdown:{name:'R Markdown',rMarkdown:true,extensions:['rmd'],line:[],block:[],strings:[]},
   dotenv:{name:'Dotenv',extensions:['env'],line:['#'],block:[],strings:['"',"'"]},
   ini:{name:'INI',extensions:['ini','cfg'],line:['#',';'],block:[],strings:['"',"'"],wholeLineComments:true},
   cmake:{name:'CMake',cmake:true,extensions:['cmake'],line:['#'],block:[],strings:['"']},
@@ -63,7 +64,7 @@ const profiles = {
   'cobol-fixed':{name:'COBOL (fixed-format)',extensions:['cob','cbl'],line:['*>'],block:[],strings:['"',"'"],fixedFormat:{indicatorColumn:6,markers:['*','/']}},
   generic:{name:'Generic',extensions:[],line:['//','#','--',';'],block:[['/*','*/'],['<!--','-->']],strings:['"',"'"]}
 };
-const aliases={gitignore:'gitignore',properties:'properties',graphql:'graphql',gql:'graphql',editorconfig:'editorconfig',ini:'ini',cfg:'ini',cmake:'cmake',mk:'makefile',js:'javascript',jsx:'javascript',mjs:'javascript',cjs:'javascript',ts:'typescript',tsx:'typescript',mts:'typescript',cts:'typescript',html:'html',htm:'html',md:'markdown',markdown:'markdown',mdown:'markdown',xml:'xml',py:'python',rb:'ruby',sh:'shell',bash:'shell',zsh:'shell',yml:'yaml',yaml:'yaml',ps1:'powershell',sql:'sql',cpp:'cpp',cxx:'cpp',cc:'cpp',hpp:'cpp',cu:'cpp',cuh:'cpp',cs:'csharp',rs:'rust',kt:'kotlin',kts:'kotlin',go:'go',swift:'swift',php:'php',scss:'scss',less:'less',m:'matlab',jl:'julia',nim:'nim',tf:'hcl',tfvars:'hcl',terraform:'hcl',tofu:'hcl',opentofu:'hcl'};
+const aliases={gitignore:'gitignore',properties:'properties',graphql:'graphql',gql:'graphql',editorconfig:'editorconfig',ini:'ini',cfg:'ini',cmake:'cmake',mk:'makefile',js:'javascript',jsx:'javascript',mjs:'javascript',cjs:'javascript',ts:'typescript',tsx:'typescript',mts:'typescript',cts:'typescript',html:'html',htm:'html',md:'markdown',markdown:'markdown',mdown:'markdown',rmd:'rmarkdown',rmarkdown:'rmarkdown',xml:'xml',py:'python',rb:'ruby',sh:'shell',bash:'shell',zsh:'shell',yml:'yaml',yaml:'yaml',ps1:'powershell',sql:'sql',cpp:'cpp',cxx:'cpp',cc:'cpp',hpp:'cpp',cu:'cpp',cuh:'cpp',cs:'csharp',rs:'rust',kt:'kotlin',kts:'kotlin',go:'go',swift:'swift',php:'php',scss:'scss',less:'less',m:'matlab',jl:'julia',nim:'nim',tf:'hcl',tfvars:'hcl',terraform:'hcl',tofu:'hcl',opentofu:'hcl'};
 export function getProfiles(){return Object.entries(profiles).map(([id,p])=>({id,name:p.name}));}
 export function isKnownLanguage(language){if(typeof language!=='string'||!language.trim())return false;const key=language.trim().toLowerCase();return Object.hasOwn(profiles,key)||Object.hasOwn(aliases,key);}
 export function listValidLanguageIds(){return [...new Set([...Object.keys(profiles),...Object.keys(aliases)])].sort();}
