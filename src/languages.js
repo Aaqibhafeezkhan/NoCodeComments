@@ -32,6 +32,7 @@ const profiles = {
   gitignore:{name:'Git ignore',extensions:['gitignore'],line:['#'],block:[],strings:[],wholeLineComments:true},
   properties:{name:'Java properties',extensions:['properties'],line:['#','!'],block:[],strings:['"'],wholeLineComments:true,continuationAwareWholeLineComments:true},
   graphql:{name:'GraphQL',extensions:['graphql','gql'],line:['#'],block:[],strings:['"'],graphqlBlockStrings:true},
+  protobuf:{name:'Protocol Buffers',extensions:['proto'],line:['//'],block:[['/*','*/']],strings:['"',"'"],blockCommentsSeparateTokens:true},
   editorconfig:{name:'EditorConfig',extensions:['editorconfig'],line:['#',';'],block:[],strings:['"',"'"],wholeLineComments:true},
   shell:{name:'Shell',extensions:['sh','bash','zsh','ksh'],line:['#'],block:[],strings:['"',"'"]},
   fish:{name:'Fish',fish:true,extensions:['fish'],line:['#'],block:[],strings:['"',"'"]},

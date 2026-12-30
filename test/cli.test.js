@@ -28,8 +28,25 @@ test('CLI lists each registered language once in ID order without reading config
   const rows=result.stdout.trimEnd().split('\n');
   assert.deepEqual(rows.map(row=>row.split('\t')[0]),getProfiles().map(p=>p.id).sort());
   assert.ok(rows.includes('javascript\tJavaScript\t.js, .jsx, .mjs, .cjs'));
+  assert.ok(rows.includes('protobuf\tProtocol Buffers\t.proto'));
   assert.ok(rows.includes('vb\tVisual Basic\t.vb, .vbs, .bas'));
   assert.ok(rows.includes('generic\tGeneric\t-'));
+}));
+
+test('CLI strips Protocol Buffers comments by filename or an explicit language',async()=>fixture(async root=>{
+  const source='syntax = "proto3";// header\noption (url) = "https://example.test";/* note */\n';
+  const expected='syntax = "proto3";\noption (url) = "https://example.test";\n';
+  const input=join(root,'schema.proto');
+  await writeFile(input,source);
+
+  const fileResult=command([input],root);
+  assert.equal(fileResult.status,0,fileResult.stderr);
+  assert.equal(await readFile(join(root,'schema.stripped.proto'),'utf8'),expected);
+  assert.equal(await readFile(input,'utf8'),source);
+
+  const stdinResult=command(['--language','protobuf'],root,source);
+  assert.equal(stdinResult.status,0,stdinResult.stderr);
+  assert.equal(stdinResult.stdout,expected);
 }));
 test('CLI rejects file and processing arguments with --list-languages',()=>{
   for(const args of [['--list-languages','missing.js'],['--language','python','--list-languages']]) {
