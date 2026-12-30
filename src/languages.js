@@ -1,6 +1,6 @@
 const profiles = {
   javascript:{name:'JavaScript',sourceMaps:true,templateLiterals:true,unicodeLineTerminators:true,extensions:['js','jsx','mjs','cjs'],line:['//'],block:[['/*','*/']],strings:['"',"'",'`'],regex:true},
-  typescript:{name:'TypeScript',sourceMaps:true,templateLiterals:true,unicodeLineTerminators:true,extensions:['ts','tsx','mts','cts'],line:['//'],block:[['/*','*/']],strings:['"',"'",'`'],regex:true},
+  typescript:{name:'TypeScript',typescriptDirectives:true,sourceMaps:true,templateLiterals:true,unicodeLineTerminators:true,extensions:['ts','tsx','mts','cts'],line:['//'],block:[['/*','*/']],strings:['"',"'",'`'],regex:true},
   java:{name:'Java',javaTextBlocks:true,extensions:['java'],line:['//'],block:[['/*','*/']],strings:['"',"'"]},
   c:{name:'C',extensions:['c','h'],line:['//'],block:[['/*','*/']],strings:['"',"'"]},
   cpp:{name:'C++',cppRaw:true,extensions:['cc','cpp','cxx','hpp','hh','hxx','cu','cuh'],line:['//'],block:[['/*','*/']],strings:['"',"'"]},
