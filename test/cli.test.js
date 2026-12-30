@@ -230,6 +230,23 @@ test('include, exclude, nested ignore files and negation are applied',async()=>f
   assert.ok(await stat(join(dest,'src','keep.js')));
   await assert.rejects(stat(join(dest,'src','other.ts')));
 }));
+test('JS toolchain directives are opt-in on stdin and in config',async()=>fixture(async root=>{
+  const source='const value = /*#__PURE__*/ build(); // remove\n//# sourceMappingURL=bundle.js.map\n';
+  const kept='const value = /*#__PURE__*/ build(); \n//# sourceMappingURL=bundle.js.map\n';
+  const args=['--filename','entry.ts'];
+  assert.equal(command(args,root,source).stdout,kept.replace('/*#__PURE__*/',''));
+  const run=command([...args,'--preserve-toolchain-directives'],root,source);
+  assert.equal(run.status,0,run.stderr);
+  assert.equal(run.stdout,kept);
+  const file=join(root,'.nocodecomments.json');
+  await writeFile(file,JSON.stringify({preserveToolchainDirectives:true}));
+  assert.equal(command(args,root,source).stdout,kept);
+  await writeFile(file,JSON.stringify({preserveToolchainDirectives:'false'}));
+  const bad=command(args,root,source);
+  assert.notEqual(bad.status,0);
+  assert.match(bad.stderr,/preserveToolchainDirectives must be a boolean/);
+}));
+
 test('configuration defaults are overridden by explicit CLI language',async()=>fixture(async root=>{
   await writeFile(join(root,'.nocodecomments.json'),JSON.stringify({version:1,language:'python',include:['*.py']}));
   const input=join(root,'sample.js');
