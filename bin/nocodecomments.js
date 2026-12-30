@@ -32,6 +32,7 @@ Options:
       --report                With --dir, list which files are selected and why others are not
       --fail-on-empty         With --check --dir, exit 1 if no supported files are checked
       --preserve-license      Keep SPDX, copyright and other licence comments
+      --preserve-toolchain-directives  Keep allowlisted JavaScript/TypeScript toolchain comments
       --json                  Print a JSON summary of the run (see the README)
   -h, --help                  Show this help
   -v, --version               Show the version
@@ -57,6 +58,7 @@ function parseArgs(argv) {
     if (arg==='--report') { options.report=true; continue; }
     if (arg==='--json') { options.json=true; continue; }
     if (arg==='--preserve-license') { options.preserveLicense=true; continue; }
+    if (arg==='--preserve-toolchain-directives') { options.preserveToolchainDirectives=true; continue; }
     if (arg==='--dry-run') { options.dryRun=true; continue; }
     if (arg==='--in-place') { options.inPlace=true; continue; }
     if (values.has(arg)) {
@@ -126,7 +128,7 @@ async function loadConfig(file) {
 function mergeOptions(cli, config) {
   if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('Configuration must be a JSON object');
   if(config.version!==undefined&&config.version!==1) throw new Error('Config version must be 1');
-  const allowed=['language','include','exclude','ignoreFile','preserveLicense'];
+  const allowed=['language','include','exclude','ignoreFile','preserveLicense','preserveToolchainDirectives'];
   for(const key of Object.keys(config)) if(!allowed.includes(key)&&key!=='version') throw new Error(`Unknown config key: ${key}`);
   for (const key of ['include','exclude']) {
     if (config[key] !== undefined && (!Array.isArray(config[key]) || config[key].some(value => typeof value !== 'string'))) {
@@ -141,6 +143,9 @@ function mergeOptions(cli, config) {
   }
   if (config.preserveLicense !== undefined && typeof config.preserveLicense !== 'boolean') {
     throw new Error('Config preserveLicense must be a boolean');
+  }
+  if (config.preserveToolchainDirectives !== undefined && typeof config.preserveToolchainDirectives !== 'boolean') {
+    throw new Error('Config preserveToolchainDirectives must be a boolean');
   }
   const merged={...config,...cli};
   merged.include=cli.include.length?cli.include:(config.include||[]);
@@ -224,7 +229,10 @@ function inferLanguage(filename, source) {
 
 function transformSource(source, language, options = {}) {
   try {
-    return stripComments(source, language, { preserveLicense: Boolean(options.preserveLicense) });
+    return stripComments(source, language, {
+      preserveLicense: Boolean(options.preserveLicense),
+      preserveToolchainDirectives: Boolean(options.preserveToolchainDirectives),
+    });
   } catch (cause) {
     const error = new Error('Comment stripping failed', { cause });
     error.code = 'NOCC_PROCESSING';
