@@ -9,6 +9,18 @@ function looksLikeRegexStart(source,index){const previous=previousSignificant(so
 
 function keywordCommentStart(source,index,keyword){if(source.slice(index,index+keyword.length).toUpperCase()!==keyword)return false;const before=source[index-1],after=source[index+keyword.length];return!isIdentifierChar(before)&&!isIdentifierChar(after);}
 function consumeString(source,start,delimiter){let i=start+delimiter.length;while(i<source.length){if(source.startsWith(delimiter,i))return i+delimiter.length;if(source[i]==='\\')i+=2;else i+=1;}return source.length;}
+function consumeNixIndentedString(source,start){
+  let i=start+2;
+  const literalInterpolation="''"+String.fromCharCode(36)+"{";
+  while(i<source.length){
+    if(source.startsWith(literalInterpolation,i)){i+=4;continue;}
+    if(source.startsWith("'''",i)){i+=3;continue;}
+    if(source.startsWith("''\\",i)){i=Math.min(i+4,source.length);continue;}
+    if(source.startsWith("''",i))return i+2;
+    i+=1;
+  }
+  return source.length;
+}
 
 function consumeDotenvValue(source, start) {
   let i = start;
@@ -831,9 +843,7 @@ function consumeRegex(source, start, requireClose = false) {
 // Removing a block comment must not turn e.g. "return/**/x" into "returnx".
 const joinedTemplateTokens = /[$\p{ID_Continue}]{2}|\d\.|\+\+|--|\/[a-z/*]/u;
 
-const pureAnnotation = /^(?:\/\/[ \t]*[#@]__PURE__[ \t]*|\/\*[ \t]*[#@]__PURE__[ \t]*\*\/)$/;
-
-function stripTemplateLiteral(source, start, output, preservePure) {
+function stripTemplateLiteral(source, start, output, preserveToolchain) {
   const checkpoint = output.length;
   // Each open template is either in literal text (0) or a braced expression.
   const depths = [0];
@@ -875,7 +885,7 @@ function stripTemplateLiteral(source, start, output, preservePure) {
         if (close === -1) break;
         end = close + 2;
       }
-      if (preservePure && pureAnnotation.test(source.slice(i, end))) {
+      if (preserveToolchain && isToolchainDirective(source.slice(i, end))) {
         output.push(source.slice(i, end));
       } else if (!line) {
         const breaks = source.slice(i, end).replace(/[^\r\n\u2028\u2029]/g, '');
@@ -1505,7 +1515,7 @@ function consumeJsxTag(source, start) {
   return null;
 }
 
-function consumeJsxCommentContainer(source, start, preservePure) {
+function consumeJsxCommentContainer(source, start, preserveToolchain) {
   if (source[start] !== "{") return start;
 
   let cursor = start + 1;
@@ -1518,8 +1528,8 @@ function consumeJsxCommentContainer(source, start, preservePure) {
   while (source.startsWith("/*", cursor)) {
     foundComment = true;
     const end = consumeBlockComment(source, cursor, "/*", "*/");
-    // Let the normal scanner keep the annotation and strip its neighbours.
-    if (preservePure && pureAnnotation.test(source.slice(cursor, end))) return start;
+    // Let the normal scanner keep the directive and strip its neighbours.
+    if (preserveToolchain && isToolchainDirective(source.slice(cursor, end))) return start;
     cursor = end;
     skipWhitespace();
   }
@@ -1713,6 +1723,24 @@ function isTypeScriptDirective(comment) {
     || /^\/\/[ \t]*@ts-(?:ignore|expect-error)(?:(?:[ \t]+|:[ \t]?).*)?$/.test(comment);
 }
 
+// Explicit allowlist for build and coverage comments in JavaScript/TypeScript.
+// It is intentionally opt-in: ordinary comments and unknown directives are stripped.
+const toolchainDirectivePatterns = [
+  /^\s*[#@]__PURE__\s*$/,
+  /^\s*[#@]__NO_SIDE_EFFECTS__\s*$/,
+  /^\s*@vite-ignore\s*$/,
+  /^\s*@vite-env-only\s*$/,
+  /^\s*webpack(?:ChunkName|Mode|Prefetch|Preload|FetchPriority|Include|Exclude|Exports|Ignore|Fallback)\s*:\s*[\s\S]+$/i,
+  /^\s*(?:istanbul|c8|v8)\s+ignore\s+(?:next|file|if|else)\b[\s\S]*$/i,
+];
+function isToolchainDirective(comment) {
+  let body;
+  if (comment.startsWith('//')) body = comment.slice(2);
+  else if (comment.startsWith('/*') && comment.endsWith('*/')) body = comment.slice(2, -2);
+  else return false;
+  return toolchainDirectivePatterns.some(pattern => pattern.test(body));
+}
+
 function stripRMarkdownCarriageReturn(line) {
   return line.endsWith(String.fromCharCode(13)) ? line.slice(0, -1) : line;
 }
@@ -1823,6 +1851,7 @@ export function stripComments(code,language='generic',options={}){
   const preserveLicense=Boolean(options?.preserveLicense);
   if(typeof code!=='string'||code.length===0)return code;
   const profile=resolveLanguage(language),output=[];
+  const preserveToolchain=Boolean(options?.preserveToolchainDirectives) && (profile===profiles.javascript||profile===profiles.typescript);
   if (profile.line.includes('#') || profile === profiles.javascript || profile === profiles.typescript || profile === profiles.erlang) {
     const line = shebang.exec(code);
     if (line) return line[0] + stripComments(code.slice(line[0].length), language, options);
@@ -1837,7 +1866,6 @@ export function stripComments(code,language='generic',options={}){
   const blockState = { chunk: 0, blocks: [], declarationBlocks: 0, interpolation: 0, parens: 0, mapKeys: profile.mapKeys, prelude: "", quote: "", escape: false, opaque: new Set(), quotes: profile.strings || [], ruleList: ruleListAtRules[profile.name] || null };
   const tripleStrings=profile.graphqlBlockStrings?['"""']:profile.triple?['"""',"'''"]:[];
   const isJsxProfile = profile === profiles.javascript || profile === profiles.typescript;
-  const preservePure = isJsxProfile && options?.preserveToolchainDirectives === true;
   const jsxTags = [];
   const jsxExpressions = [];
   const jsxTagSlashes = new Set();
@@ -1980,6 +2008,12 @@ export function stripComments(code,language='generic',options={}){
         continue;
       }
     }
+    if (profile.nixStrings && code.startsWith("''", i)) {
+      const end = consumeNixIndentedString(code, i);
+      output.push(code.slice(i, end));
+      i = end;
+      continue;
+    }
     if (profile.javaTextBlocks && code.startsWith('"""', i)) {
       const end = consumeJavaTextBlock(code, i);
       output.push(code.slice(i, end));
@@ -2084,7 +2118,7 @@ export function stripComments(code,language='generic',options={}){
       }
     }
     if (profile.templateLiterals && code[i] === '`') {
-      i = stripTemplateLiteral(code, i, output, preservePure);
+      i = stripTemplateLiteral(code, i, output, preserveToolchain);
       continue;
     }
     const interpolation = i < customValueEnd && code.startsWith('#{', i) && profile.interpolatedStrings;
@@ -2150,7 +2184,7 @@ export function stripComments(code,language='generic',options={}){
         jsxTags.length > 0 &&
         (!expression || jsxTags.length > expression.jsxDepth);
       if (canRemoveJsxComment) {
-        const end = consumeJsxCommentContainer(code, i, preservePure);
+        const end = consumeJsxCommentContainer(code, i, preserveToolchain);
         if (end > i) {
           if (preserveLicense && isLicenseComment(code.slice(i, end))) output.push(code.slice(i, end));
           else appendLineBreaks(code, i, end, output, profile.unicodeLineTerminators);
@@ -2219,11 +2253,10 @@ export function stripComments(code,language='generic',options={}){
     for(const [opening,closing] of profile.block.slice().sort((a,b)=>b[0].length-a[0].length)){
       if(!code.startsWith(opening,i))continue;
       const end=consumeBlockComment(code,i,opening,closing,profile.nestedBlock===opening);
-      const comment = code.slice(i, end);
-      if ((profile.sourceMaps && sourceMapDirective.test(comment)) ||
-          (preservePure && pureAnnotation.test(comment)) ||
-          (preserveLicense && isLicenseComment(comment))) {
-        output.push(comment);
+      if ((profile.sourceMaps && sourceMapDirective.test(code.slice(i, end))) ||
+          (preserveLicense && isLicenseComment(code.slice(i, end))) ||
+          (preserveToolchain && isToolchainDirective(code.slice(i, end)))) {
+        output.push(code.slice(i, end));
       } else {
         appendLineBreaks(code, i, end, output, profile.unicodeLineTerminators);
         // A block comment can separate identifiers or parts of numeric literals.
@@ -2237,23 +2270,15 @@ export function stripComments(code,language='generic',options={}){
     }
     if(matched)continue;
     let lineMarker=matchesLineMarker(code,i,profile.line);
+    if (lineMarker && profile === profiles.shell && i > 0 && !/[ \t\r\n]/.test(code[i - 1]) && !';|&(){}<>'.includes(code[i - 1])) {
+      lineMarker = '';
+    }
     if (lineMarker && profile.wholeLineComments) {
       const lineStart = Math.max(code.lastIndexOf('\n', i - 1), code.lastIndexOf('\r', i - 1)) + 1;
       if (!/^[ \t]*$/.test(code.slice(lineStart, i))) lineMarker = '';
       if (lineMarker && profile.continuationAwareWholeLineComments && isContinuedPropertiesLine(code, lineStart)) lineMarker = '';
     }
-    if (lineMarker) {
-      let end = i + lineMarker.length;
-      while (end < code.length && !lineTerminator.test(code[end])) end += 1;
-      const comment = code.slice(i, end);
-      if ((profile.typescriptDirectives && isTypeScriptDirective(comment)) ||
-          (profile.goDirectives && isGoDirective(code, i, end, goBuildEnd)) ||
-          (profile.sourceMaps && sourceMapDirective.test(comment)) ||
-          (preservePure && pureAnnotation.test(comment)) ||
-          (preserveLicense && isLicenseComment(comment))) output.push(comment);
-      i = end;
-      continue;
-    }
+    if(lineMarker){let end=i+lineMarker.length;while(end<code.length&&!lineTerminator.test(code[end]))end+=1;const comment=code.slice(i,end);if((profile.typescriptDirectives&&isTypeScriptDirective(comment))||(profile.goDirectives&&isGoDirective(code,i,end,goBuildEnd))||(profile.sourceMaps&&sourceMapDirective.test(comment))||(preserveLicense&&isLicenseComment(comment))||(preserveToolchain&&isToolchainDirective(comment)))output.push(comment);i=end;continue;}
     if(profile.keywordLine){const keyword=profile.keywordLine.find(item=>keywordCommentStart(code,i,item));if(keyword){let end=i+keyword.length;while(end<code.length&&!/\r|\n/.test(code[end]))end+=1;if(preserveLicense&&isLicenseComment(code.slice(i,end)))output.push(code.slice(i,end));i=end;continue;}}
     output.push(code[i]);i+=1;
   }

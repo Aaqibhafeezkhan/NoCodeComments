@@ -32,7 +32,7 @@ Options:
       --report                With --dir, list which files are selected and why others are not
       --fail-on-empty         With --check --dir, exit 1 if no supported files are checked
       --preserve-license      Keep SPDX, copyright and other licence comments
-      --preserve-toolchain-directives  Keep JS and TS PURE annotations
+      --preserve-toolchain-directives  Keep allowlisted JavaScript/TypeScript toolchain comments
       --json                  Print a JSON summary of the run (see the README)
   -h, --help                  Show this help
   -v, --version               Show the version
@@ -141,10 +141,11 @@ function mergeOptions(cli, config) {
   if (config.ignoreFile !== undefined && (typeof config.ignoreFile !== 'string' || !config.ignoreFile.trim())) {
     throw new Error('Config ignoreFile must be a non-empty string');
   }
-  for (const key of ['preserveLicense','preserveToolchainDirectives']) {
-    if (config[key] !== undefined && typeof config[key] !== 'boolean') {
-      throw new Error('Config ' + key + ' must be a boolean');
-    }
+  if (config.preserveLicense !== undefined && typeof config.preserveLicense !== 'boolean') {
+    throw new Error('Config preserveLicense must be a boolean');
+  }
+  if (config.preserveToolchainDirectives !== undefined && typeof config.preserveToolchainDirectives !== 'boolean') {
+    throw new Error('Config preserveToolchainDirectives must be a boolean');
   }
   const merged={...config,...cli};
   merged.include=cli.include.length?cli.include:(config.include||[]);
@@ -230,7 +231,7 @@ function transformSource(source, language, options = {}) {
   try {
     return stripComments(source, language, {
       preserveLicense: Boolean(options.preserveLicense),
-      preserveToolchainDirectives: options.preserveToolchainDirectives,
+      preserveToolchainDirectives: Boolean(options.preserveToolchainDirectives),
     });
   } catch (cause) {
     const error = new Error('Comment stripping failed', { cause });

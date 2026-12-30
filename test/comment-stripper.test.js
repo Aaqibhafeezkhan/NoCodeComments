@@ -512,3 +512,59 @@ test('EditorConfig strips full-line hash and semicolon comments, not inline prop
   const expected = '\nroot = true\n\n[*.js]\ncharset = utf-8 # literal value\nindent_style = space ; value\n';
   assert.equal(stripComments(source, 'editorconfig'), expected);
 });
+
+
+test('shell comments are removed only at command and word boundaries', () => {
+  const dollar = String.fromCharCode(36);
+  const source = [
+    '#!/usr/bin/env bash',
+    'name=release#candidate',
+    'short=' + dollar + '{name#release}',
+    'long=' + dollar + '{name##release}',
+    'printf "%s\\n" "$name" # trailing comment',
+    'echo escaped\\#hash',
+    'echo "# inside quotes"',
+    '  # full-line comment',
+    'echo yes; # command-boundary comment',
+  ].join('\n') + '\n';
+  const expected = [
+    '#!/usr/bin/env bash',
+    'name=release#candidate',
+    'short=' + dollar + '{name#release}',
+    'long=' + dollar + '{name##release}',
+    'printf "%s\\n" "$name" ',
+    'echo escaped\\#hash',
+    'echo "# inside quotes"',
+    '  ',
+    'echo yes; ',
+  ].join('\n') + '\n';
+  assert.equal(stripComments(source, 'shell'), expected);
+});
+
+test('JavaScript and TypeScript preserve only allowlisted toolchain comments when opted in', () => {
+  const template = String.fromCharCode(96);
+  const source = [
+    '/*#__PURE__*/ const pure = makeValue();',
+    '/* webpackChunkName: "lazy" */ import("./lazy.js");',
+    '// @vite-ignore',
+    '/* istanbul ignore next */',
+    'const quoted = "/*#__PURE__*/ // @vite-ignore";',
+    'const template = ' + template + '/* @vite-ignore */ // @vite-env-only' + template + ';',
+    '/* ordinary comment */',
+  ].join('\n');
+  for (const language of ['javascript', 'typescript']) {
+    const normal = stripComments(source, language);
+    assert.doesNotMatch(normal, /^\/\*#__PURE__\*\//m);
+    assert.doesNotMatch(normal, /webpackChunkName/);
+    assert.doesNotMatch(normal, /^\/\/ @vite-ignore$/m);
+    assert.doesNotMatch(normal, /^\/\* istanbul ignore next \*\/$/m);
+    assert.ok(normal.includes('"/*#__PURE__*/ // @vite-ignore"'));
+    assert.ok(normal.includes('/* @vite-ignore */ // @vite-env-only'));
+
+    const preserved = stripComments(source, language, { preserveToolchainDirectives: true });
+    for (const directive of ['/*#__PURE__*/', 'webpackChunkName: "lazy"', '// @vite-ignore', '/* istanbul ignore next */']) {
+      assert.ok(preserved.includes(directive), directive);
+    }
+    assert.doesNotMatch(preserved, /ordinary comment/);
+  }
+});

@@ -119,3 +119,32 @@ test('Java properties full-line comments respect line continuation', () => {
   const expected = 'key=value\\\n  # continued value\n\nnext=value\n';
   assert.equal(stripComments(source, 'properties'), expected);
 });
+
+
+test('Nix detects .nix files and preserves nested comments inside strings', () => {
+  assert.equal(detectLanguageByFilename('config/default.nix'), 'nix');
+  const dollar = String.fromCharCode(36);
+  const source = [
+    'url = "https://example.test/#keep"; # remove',
+    "message = ''",
+    '  # keep',
+    '  /* keep */',
+    "  literal interpolation: ''" + dollar + "{value}",
+    "  literal apostrophes: '''",
+    "  escaped newline: ''\\n",
+    "'';",
+    'value = 1; /* outer /* nested */ block */ # trailing',
+  ].join('\n');
+  const expected = [
+    'url = "https://example.test/#keep"; ',
+    "message = ''",
+    '  # keep',
+    '  /* keep */',
+    "  literal interpolation: ''" + dollar + "{value}",
+    "  literal apostrophes: '''",
+    "  escaped newline: ''\\n",
+    "'';",
+    'value = 1;  ',
+  ].join('\n');
+  assert.equal(stripComments(source, 'nix'), expected);
+});

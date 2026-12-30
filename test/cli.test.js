@@ -29,6 +29,7 @@ test('CLI lists each registered language once in ID order without reading config
   assert.deepEqual(rows.map(row=>row.split('\t')[0]),getProfiles().map(p=>p.id).sort());
   assert.ok(rows.includes('javascript\tJavaScript\t.js, .jsx, .mjs, .cjs'));
   assert.ok(rows.includes('protobuf\tProtocol Buffers\t.proto'));
+  assert.ok(rows.includes('nix\tNix\t.nix'));
   assert.ok(rows.includes('vb\tVisual Basic\t.vb, .vbs, .bas'));
   assert.ok(rows.includes('generic\tGeneric\t-'));
 }));
@@ -230,23 +231,6 @@ test('include, exclude, nested ignore files and negation are applied',async()=>f
   assert.ok(await stat(join(dest,'src','keep.js')));
   await assert.rejects(stat(join(dest,'src','other.ts')));
 }));
-test('JS toolchain directives are opt-in on stdin and in config',async()=>fixture(async root=>{
-  const source='const value = /*#__PURE__*/ build(); // remove\n//# sourceMappingURL=bundle.js.map\n';
-  const kept='const value = /*#__PURE__*/ build(); \n//# sourceMappingURL=bundle.js.map\n';
-  const args=['--filename','entry.ts'];
-  assert.equal(command(args,root,source).stdout,kept.replace('/*#__PURE__*/',''));
-  const run=command([...args,'--preserve-toolchain-directives'],root,source);
-  assert.equal(run.status,0,run.stderr);
-  assert.equal(run.stdout,kept);
-  const file=join(root,'.nocodecomments.json');
-  await writeFile(file,JSON.stringify({preserveToolchainDirectives:true}));
-  assert.equal(command(args,root,source).stdout,kept);
-  await writeFile(file,JSON.stringify({preserveToolchainDirectives:'false'}));
-  const bad=command(args,root,source);
-  assert.notEqual(bad.status,0);
-  assert.match(bad.stderr,/preserveToolchainDirectives must be a boolean/);
-}));
-
 test('configuration defaults are overridden by explicit CLI language',async()=>fixture(async root=>{
   await writeFile(join(root,'.nocodecomments.json'),JSON.stringify({version:1,language:'python',include:['*.py']}));
   const input=join(root,'sample.js');
@@ -614,4 +598,66 @@ test('Objective-C and MATLAB share .m, explicit CLI selection wins', async () =>
   assert.equal(result.status, 0, result.stderr);
   assert.equal(await readFile(join(root,'output.m'), 'utf8'), expected);
   assert.equal(command(['--filename','calc.m'], root, 'x = 1; % trim').stdout, 'x = 1; ');
+}));
+
+
+test('CLI preserves shell parameter hashes, shebang and executable permission bits', async()=>fixture(async root=>{
+  const dollar = String.fromCharCode(36);
+  const input=join(root,'run.sh');
+  const output=join(root,'run.stripped.sh');
+  const source=[
+    '#!/usr/bin/env bash',
+    'name=release#candidate',
+    'short=' + dollar + '{name#release}',
+    'long=' + dollar + '{name##release}',
+    'printf "%s\\n" "$name" # remove',
+    'echo escaped\\#hash',
+    '  # full-line comment',
+  ].join('\n')+'\n';
+  await writeFile(input,source,{mode:0o751});
+  await chmod(input,0o751);
+  const result=command([input],root);
+  assert.equal(result.status,0,result.stderr);
+  const expected=source.replace(' # remove','').replace('  # full-line comment','  ');
+  assert.equal(await readFile(output,'utf8'),expected);
+  assert.equal((await stat(output)).mode&0o777,0o751);
+}));
+
+test('CLI preserves allowlisted toolchain comments only when the flag is enabled', async()=>fixture(async root=>{
+  const input=join(root,'entry.js');
+  const output=join(root,'preserved.js');
+  const source=[
+    '/*#__PURE__*/ const value = build();',
+    '// @vite-ignore',
+    'const text = "/*#__PURE__*/";',
+    '/* ordinary */',
+  ].join('\n')+'\n';
+  await writeFile(input,source);
+  const defaultResult=command([input],root);
+  assert.equal(defaultResult.status,0,defaultResult.stderr);
+  const stripped=await readFile(join(root,'entry.stripped.js'),'utf8');
+  assert.ok(!stripped.split('\n').some(line=>line.startsWith('/*#__PURE__*/')));
+  assert.ok(!stripped.split('\n').includes('// @vite-ignore'));
+  assert.doesNotMatch(stripped,/ordinary/);
+  assert.ok(stripped.includes('"/*#__PURE__*/"'));
+  const optedIn=command(['--preserve-toolchain-directives',input,'--output',output],root);
+  assert.equal(optedIn.status,0,optedIn.stderr);
+  const preserved=await readFile(output,'utf8');
+  assert.ok(preserved.split('\n').some(line=>line.startsWith('/*#__PURE__*/')));
+  assert.ok(preserved.split('\n').includes('// @vite-ignore'));
+  assert.ok(preserved.includes('"/*#__PURE__*/"'));
+  assert.doesNotMatch(preserved,/ordinary/);
+}));
+
+test('CLI config accepts the opt-in toolchain preservation boolean', async()=>fixture(async root=>{
+  await writeFile(join(root,'.nocodecomments.json'),JSON.stringify({version:1,preserveToolchainDirectives:true}));
+  const input=['/*#__PURE__*/ const value = build();','/* ordinary */'].join('\n')+'\n';
+  const result=command(['--language','javascript'],root,input);
+  assert.equal(result.status,0,result.stderr);
+  assert.ok(result.stdout.split('\n').some(line=>line.startsWith('/*#__PURE__*/')));
+  assert.doesNotMatch(result.stdout,/ordinary/);
+  await writeFile(join(root,'.nocodecomments.json'),JSON.stringify({version:1,preserveToolchainDirectives:'yes'}));
+  const invalid=command(['--language','javascript'],root,input);
+  assert.equal(invalid.status,2);
+  assert.match(invalid.stderr,/preserveToolchainDirectives must be a boolean/);
 }));
