@@ -1841,6 +1841,9 @@ export function stripComments(code,language='generic',options={}){
   const preserveLicense=Boolean(options?.preserveLicense);
   if(typeof code!=='string'||code.length===0)return code;
   const profile=resolveLanguage(language),output=[];
+  // Comment delimiters are immutable language metadata. Sort them once per input,
+  // not once for every source character scanned.
+  const blockDelimiters = profile.block.slice().sort((a,b)=>b[0].length-a[0].length);
   const preserveToolchain=Boolean(options?.preserveToolchainDirectives) && (profile===profiles.javascript||profile===profiles.typescript);
   if (profile.line.includes('#') || profile === profiles.javascript || profile === profiles.typescript || profile === profiles.erlang) {
     const line = shebang.exec(code);
@@ -2240,7 +2243,7 @@ export function stripComments(code,language='generic',options={}){
       continue;
     }
     let matched=false;
-    for(const [opening,closing] of profile.block.slice().sort((a,b)=>b[0].length-a[0].length)){
+    for(const [opening,closing] of blockDelimiters){
       if(!code.startsWith(opening,i))continue;
       const end=consumeBlockComment(code,i,opening,closing,profile.nestedBlock===opening);
       if ((profile.sourceMaps && sourceMapDirective.test(code.slice(i, end))) ||

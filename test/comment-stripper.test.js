@@ -568,3 +568,15 @@ test('JavaScript and TypeScript preserve only allowlisted toolchain comments whe
     assert.doesNotMatch(preserved, /ordinary comment/);
   }
 });
+
+
+test('precomputed block delimiter order preserves all supported block-comment forms', () => {
+  const pascal = "begin { brace comment } value := 1; (* paren comment *) end;";
+  assert.equal(stripComments(pascal, 'pascal'), "begin  value := 1;  end;");
+
+  const generic = '<!-- html comment --> const value = "/* keep */"; /* c-style comment */';
+  assert.equal(stripComments(generic, 'generic'), ' const value = "/* keep */"; ');
+
+  const d = 'int value = 1; /+ outer /+ nested +/ tail +/ /* c-style */';
+  assert.equal(stripComments(d, 'd'), 'int value = 1;  ');
+});
