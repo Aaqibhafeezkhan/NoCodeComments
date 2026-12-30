@@ -134,6 +134,10 @@ Before starting, comment on the issue with your intended approach so maintainers
 
 Please do not publish security vulnerabilities in public issues. See [SECURITY.md](SECURITY.md) for private reporting guidance.
 
+## Deployment
+
+The GitHub Pages workflow in `.github/workflows/deploy.yml` is manual-only. To publish the current `main` branch, open **Actions → Deploy → Run workflow** and start it. The workflow uploads the repository's static site files and deploys them to GitHub Pages. Pushes, pull requests, schedules, and releases do not start a deployment. After the run succeeds, verify the published site at the configured GitHub Pages URL.
+
 ## License
 
 NoCodeComments is licensed under the [MIT License](LICENSE). This applies to original project code and documentation owned by this project; third-party material remains subject to its own terms.
