@@ -1913,6 +1913,12 @@ export function stripComments(code,language='generic',options={}){
       i = end;
       continue;
     }
+    if (profile.fish && code[i] === '\\') {
+      const end = i + (code.startsWith('\r\n', i + 1) ? 3 : 2);
+      output.push(code.slice(i, end));
+      i = end;
+      continue;
+    }
     if (shellHeredocs) {
       if (code[i] === '\\') {
         const end = i + (code.startsWith('\r\n', i + 1) ? 3 : 2);
