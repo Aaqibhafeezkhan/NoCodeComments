@@ -8,6 +8,7 @@ NoCodeComments uses conservative lexical scanning. It is not a compiler, AST tra
 | --- | --- | --- | --- |
 | JavaScript / TypeScript | \`//\` | \`/* ... */\` | quoted strings, templates and heuristic regex literals |
 | C++ | `//` | `/* ... */` | single/double quotes and raw strings such as `R"tag(...)tag"` |
+| Protocol Buffers (`.proto`, `protobuf`) | `//` | `/* ... */` | single- and double-quoted strings |
 | Rust | `//` | `/* ... */` | characters, quoted strings, raw strings (`r#"..."#`) and raw byte strings (`br##"..."##`) |
 | Java, C, C#, Go, Swift, Kotlin, Scala, Dart, Groovy, D, Solidity | \`//\` | \`/* ... */\` | single/double quotes |
 | Python, Ruby, Perl, R, Shell, PowerShell, YAML, Dockerfile, Elixir | \`#\` or language-specific | profile-dependent | single/double quotes; Python triple strings; YAML literal (`\|`) and folded (`>`) block scalars |

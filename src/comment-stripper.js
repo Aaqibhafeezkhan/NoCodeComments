@@ -2205,7 +2205,20 @@ export function stripComments(code,language='generic',options={}){
     let matched=false;
     for(const [opening,closing] of profile.block.slice().sort((a,b)=>b[0].length-a[0].length)){
       if(!code.startsWith(opening,i))continue;
-      const end=consumeBlockComment(code,i,opening,closing,profile.nestedBlock===opening);if((profile.sourceMaps&&sourceMapDirective.test(code.slice(i,end)))||(preserveLicense&&isLicenseComment(code.slice(i,end))))output.push(code.slice(i,end));else appendLineBreaks(code,i,end,output,profile.unicodeLineTerminators);i=end;matched=true;break;
+      const end=consumeBlockComment(code,i,opening,closing,profile.nestedBlock===opening);
+      if ((profile.sourceMaps && sourceMapDirective.test(code.slice(i, end))) ||
+          (preserveLicense && isLicenseComment(code.slice(i, end)))) {
+        output.push(code.slice(i, end));
+      } else {
+        appendLineBreaks(code, i, end, output, profile.unicodeLineTerminators);
+        // A block comment can separate identifiers or parts of numeric literals.
+        if (profile.blockCommentsSeparateTokens &&
+            /[\w.+-]/.test(output.at(-1)?.slice(-1) ?? '') &&
+            /[\w.+-]/.test(code[end] ?? '')) output.push(' ');
+      }
+      i = end;
+      matched = true;
+      break;
     }
     if(matched)continue;
     let lineMarker=matchesLineMarker(code,i,profile.line);

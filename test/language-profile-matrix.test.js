@@ -1,7 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { detectLanguageByFilename, getProfiles, profiles } from '../src/languages.js';
 import { stripComments } from '../src/comment-stripper.js';
+
+test('Protocol Buffers preserves schema tokens and both quote styles', async () => {
+  const [source, expected] = await Promise.all([
+    readFile(new URL('./fixtures/protobuf.input.proto', import.meta.url), 'utf8'),
+    readFile(new URL('./fixtures/protobuf.expected.proto', import.meta.url), 'utf8'),
+  ]);
+
+  assert.equal(stripComments(source, 'protobuf'), expected);
+});
+
+test('Protocol Buffers keeps comment-like text in an unterminated string', () => {
+  const source = 'option (catalog_note) = "unterminated // literal /* literal */';
+  assert.equal(stripComments(source, 'protobuf'), source);
+});
 
 test('dotenv strips comments while preserving quoted hashes and URL fragments', () => {
   const values = [

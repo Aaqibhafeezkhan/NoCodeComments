@@ -1,0 +1,29 @@
+// Example service schema.
+syntax = "proto3";/* syntax declaration */
+package examples.catalog;
+import "google/protobuf/descriptor.proto";
+import 'google/protobuf/empty.proto';
+
+extend google.protobuf.FileOptions {
+  string catalog_endpoint = 50001;
+  string catalog_note = 50002;
+  string catalog_quote = 50003;
+}
+
+option java_package = "examples.catalog";
+option (catalog_endpoint) = "https://example.test";/* option comment */
+option (catalog_note) = 'it\'s /* literal */ // text';
+option (catalog_quote) = "say \"hi\" // literal";
+
+/* Keep both line breaks
+   from this comment. */
+message Catalog {
+  message Entry {
+    string/* field type */name = 1;
+  }
+  repeated/* first *//* second */Entry entries = 1;
+}
+
+service CatalogService {
+  rpc List(google.protobuf.Empty) returns (Catalog);// RPC comment
+}

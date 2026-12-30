@@ -56,6 +56,13 @@ test('INI and CMake filenames resolve to their dedicated profiles', () => {
   assert.equal(detectLanguageByFilename('build/project.cmake'), 'cmake');
 });
 
+test('Protocol Buffers filenames resolve to their dedicated profile', () => {
+  for (const name of ['schema.proto', 'api/v1/catalog.proto', 'api\\CATALOG.PROTO']) {
+    assert.equal(detectLanguageByFilename(name), 'protobuf', name);
+  }
+  assert.equal(detectLanguageByFilename('schema.proto.bak'), 'generic');
+});
+
 
 test('Gitignore, Java properties, GraphQL, and EditorConfig filenames resolve to their profiles', () => {
   assert.equal(detectLanguageByFilename('.gitignore'), 'gitignore');
