@@ -1701,6 +1701,112 @@ function isTypeScriptDirective(comment) {
     || /^\/\/[ \t]*@ts-(?:ignore|expect-error)(?:(?:[ \t]+|:[ \t]?).*)?$/.test(comment);
 }
 
+function stripRMarkdownCarriageReturn(line) {
+  return line.endsWith(String.fromCharCode(13)) ? line.slice(0, -1) : line;
+}
+
+function rMarkdownFrontMatterEnd(source) {
+  const firstLineEnd = source.indexOf('\n');
+  const firstLine = stripRMarkdownCarriageReturn(source.slice(0, firstLineEnd === -1 ? source.length : firstLineEnd));
+  if (firstLine.trim() !== '---') return 0;
+  if (firstLineEnd === -1) return source.length;
+
+  let position = firstLineEnd + 1;
+  while (position < source.length) {
+    const lineEnd = source.indexOf('\n', position);
+    const line = stripRMarkdownCarriageReturn(source.slice(position, lineEnd === -1 ? source.length : lineEnd)).trim();
+    if (line === '---' || line === '...') return lineEnd === -1 ? source.length : lineEnd + 1;
+    if (lineEnd === -1) break;
+    position = lineEnd + 1;
+  }
+  return source.length;
+}
+
+function isRMarkdownClosingFence(line, marker, markerLength) {
+  const value = stripRMarkdownCarriageReturn(line);
+  let indent = 0;
+  while (value[indent] === ' ') indent += 1;
+  if (indent > 3) return false;
+  let count = 0;
+  while (value[indent + count] === marker) count += 1;
+  if (count < markerLength) return false;
+  const trailing = value.slice(indent + count);
+  return Array.from(trailing).every((character) => character === ' ' || character === '\t');
+}
+
+function rMarkdownFence(source, start) {
+  if (start > 0 && source[start - 1] !== '\n') return null;
+  const openerEnd = source.indexOf('\n', start);
+  if (openerEnd === -1) return null;
+  const openerLine = stripRMarkdownCarriageReturn(source.slice(start, openerEnd));
+  let indent = 0;
+  while (openerLine[indent] === ' ') indent += 1;
+  if (indent > 3) return null;
+
+  const marker = openerLine[indent];
+  if (marker !== String.fromCharCode(96) && marker !== '~') return null;
+  let markerLength = 0;
+  while (openerLine[indent + markerLength] === marker) markerLength += 1;
+  if (markerLength < 3) return null;
+
+  const info = openerLine.slice(indent + markerLength).trim().toLowerCase();
+  const isRChunk = info === '{r}' || info.startsWith('{r ') || info.startsWith('{r\t') || info.startsWith('{r,');
+  let position = openerEnd + 1;
+
+  while (position <= source.length) {
+    const lineEnd = source.indexOf('\n', position);
+    const line = source.slice(position, lineEnd === -1 ? source.length : lineEnd);
+    if (isRMarkdownClosingFence(line, marker, markerLength)) {
+      return {
+        isRChunk,
+        bodyStart: openerEnd + 1,
+        closeStart: position,
+        end: lineEnd === -1 ? source.length : lineEnd + 1,
+        closed: true,
+      };
+    }
+    if (lineEnd === -1) break;
+    position = lineEnd + 1;
+  }
+
+  return { isRChunk, bodyStart: openerEnd + 1, closeStart: source.length, end: source.length, closed: false };
+}
+
+function stripRMarkdown(code, options) {
+  const output = [];
+  const hasBom = code.charCodeAt(0) === 0xFEFF;
+  const source = code.slice(hasBom ? 1 : 0);
+  if (hasBom) output.push(code[0]);
+  let cursor = rMarkdownFrontMatterEnd(source);
+  if (cursor) output.push(source.slice(0, cursor));
+
+  while (cursor < source.length) {
+    const fence = rMarkdownFence(source, cursor);
+    if (fence) {
+      if (!fence.closed) {
+        output.push(source.slice(cursor));
+        break;
+      }
+      if (fence.isRChunk) {
+        output.push(source.slice(cursor, fence.bodyStart));
+        output.push(stripComments(source.slice(fence.bodyStart, fence.closeStart), 'r', options));
+        output.push(source.slice(fence.closeStart, fence.end));
+      } else {
+        output.push(source.slice(cursor, fence.end));
+      }
+      cursor = fence.end;
+      continue;
+    }
+
+    const lineEnd = source.indexOf('\n', cursor);
+    const end = lineEnd === -1 ? source.length : lineEnd + 1;
+    output.push(source.slice(cursor, end));
+    cursor = end;
+  }
+
+  return output.join('');
+}
+
 export function stripComments(code,language='generic',options={}){
   const preserveLicense=Boolean(options?.preserveLicense);
   if(typeof code!=='string'||code.length===0)return code;
@@ -1709,6 +1815,7 @@ export function stripComments(code,language='generic',options={}){
     const line = shebang.exec(code);
     if (line) return line[0] + stripComments(code.slice(line[0].length), language, options);
   }
+  if (profile.rMarkdown) return stripRMarkdown(code, options);
   if(profile.makefile)return stripMakefile(code, preserveLicense);
   const lineTerminator=profile.unicodeLineTerminators?/[\r\n\u2028\u2029]/:/[\r\n]/;
   const shellHeredocs = profile === profiles.shell ? [] : null;
