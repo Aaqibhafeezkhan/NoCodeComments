@@ -46,6 +46,7 @@ const profiles = {
   haskell:{nestedBlock:'{-',name:'Haskell',haskellPragmas:true,extensions:['hs','lhs'],line:['--'],block:[['{-','-}']],strings:['"',"'"]},
   julia:{nestedBlock:'#=',name:'Julia',extensions:['jl'],line:['#'],block:[['#=','=#']],strings:['"',"'"],triple:true},
   nim:{nestedBlock:'#[',name:'Nim',extensions:['nim'],line:['#'],block:[['#[',']#']],strings:['"',"'"]},
+  nix:{name:'Nix',nixStrings:true,nestedBlock:'/*',extensions:['nix'],line:['#'],block:[['/*','*/']],strings:['"']},
   objectivec:{name:'Objective-C',extensions:['mm'],line:['//'],block:[['/*','*/']],strings:['"',"'"],cppRaw:true},
   matlab:{name:'MATLAB',extensions:['m'],line:['%'],block:[['%{','%}']],strings:['"',"'"]},
   fortran:{name:'Fortran',extensions:['f','f90','f95','f03','f08'],line:['!'],block:[],strings:['"',"'"]},

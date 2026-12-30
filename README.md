@@ -76,7 +76,9 @@ An explicit `--language` or configured language takes precedence over the filena
 
 By default every comment is stripped, including licence notices. Pass `--preserve-license` (or set `"preserveLicense": true` in config) to keep clearly defined licence-comment forms whole: SPDX tags (`SPDX-License-Identifier:`, `SPDX-FileCopyrightText:`, `SPDX-FileContributor:`), copyright notices (`Copyright (c) 2026 ...`, `© 2026 ...`), `Licensed under ... License` lines, `@license`/`@preserve`/`@copyright` tags, and bang comments such as `/*! ... */`. A passing mention of the word "license" or "copyright" is still stripped.
 
-An optional versioned `.nocodecomments.json` config supports `language`, `include`, `exclude`, `ignoreFile`, and `preserveLicense`. Explicit command-line values override config defaults. The CLI writes transformed source to stdout only in stdin mode; diagnostics are sent to stderr.
+Pass `--preserve-toolchain-directives` (or set `"preserveToolchainDirectives": true` in `.nocodecomments.json`) to preserve an opt-in allowlist of JavaScript/TypeScript build and coverage comments: `#__PURE__`, `#__NO_SIDE_EFFECTS__`, `@vite-ignore`, `@vite-env-only`, webpack magic comments (`webpackChunkName`, `webpackMode`, `webpackPrefetch`, `webpackPreload`, `webpackFetchPriority`, `webpackInclude`, `webpackExclude`, `webpackExports`, `webpackIgnore`, `webpackFallback`), and Istanbul/c8/v8 ignore directives. Unknown directives remain ordinary comments and are stripped. Text inside quoted strings and template literals is untouched. This option does not change default output.
+
+An optional versioned `.nocodecomments.json` config supports `language`, `include`, `exclude`, `ignoreFile`, `preserveLicense`, and `preserveToolchainDirectives`. Explicit command-line values override config defaults. The CLI writes transformed source to stdout only in stdin mode; diagnostics are sent to stderr.
 
 Use `--check` in CI to compare a file, a directory or stdin with the stripped result. It reports each input that would change on stderr and writes no files or transformed source. Directory checks use the same filters and don't require `--output-dir`. Use `--check` separately from `--dry-run` and `--in-place`.
 
@@ -112,7 +114,7 @@ The summary goes to stdout and the usual messages stay on stderr. When stdout ca
 
 ## How it works
 
-The reusable transformation function is `stripComments(code, language, options)` (with `{ preserveLicense: true }` for the opt-in above) in [src/comment-stripper.js](src/comment-stripper.js). Language-specific delimiters and protected-string behavior live in [src/languages.js](src/languages.js).
+The reusable transformation function is `stripComments(code, language, options)` (with `{ preserveLicense: true }` or `{ preserveToolchainDirectives: true }` for the corresponding opt-ins) in [src/comment-stripper.js](src/comment-stripper.js). Language-specific delimiters and protected-string behavior live in [src/languages.js](src/languages.js).
 
 The `dotenv` profile recognizes `.env` and names such as `.env.production`. It removes full-line comments and trailing comments after quoted values or whitespace. In bare values, it keeps attached hashes such as `URL=https://example.test/#intro`. It never expands variables. To avoid copying secrets, directory scans skip automatically detected dotenv files. To process them explicitly, use `--language dotenv --include '**/.env*'` with your directory options.
 
