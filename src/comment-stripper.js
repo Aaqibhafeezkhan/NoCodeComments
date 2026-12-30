@@ -1696,6 +1696,11 @@ export function isLicenseComment(comment) {
   return licenseCommentPatterns.some((pattern) => pattern.test(comment));
 }
 
+function isTypeScriptDirective(comment) {
+  return /^\/\/[ \t]*@ts-(?:check|nocheck)[ \t]*$/.test(comment)
+    || /^\/\/[ \t]*@ts-(?:ignore|expect-error)(?:(?:[ \t]+|:[ \t]?).*)?$/.test(comment);
+}
+
 export function stripComments(code,language='generic',options={}){
   const preserveLicense=Boolean(options?.preserveLicense);
   if(typeof code!=='string'||code.length===0)return code;
@@ -2096,7 +2101,7 @@ export function stripComments(code,language='generic',options={}){
       if (!/^[ \t]*$/.test(code.slice(lineStart, i))) lineMarker = '';
       if (lineMarker && profile.continuationAwareWholeLineComments && isContinuedPropertiesLine(code, lineStart)) lineMarker = '';
     }
-    if(lineMarker){let end=i+lineMarker.length;while(end<code.length&&!lineTerminator.test(code[end]))end+=1;if((profile.goDirectives&&isGoDirective(code,i,end,goBuildEnd))||(profile.sourceMaps&&sourceMapDirective.test(code.slice(i,end)))||(preserveLicense&&isLicenseComment(code.slice(i,end))))output.push(code.slice(i,end));i=end;continue;}
+    if(lineMarker){let end=i+lineMarker.length;while(end<code.length&&!lineTerminator.test(code[end]))end+=1;const comment=code.slice(i,end);if((profile.typescriptDirectives&&isTypeScriptDirective(comment))||(profile.goDirectives&&isGoDirective(code,i,end,goBuildEnd))||(profile.sourceMaps&&sourceMapDirective.test(comment))||(preserveLicense&&isLicenseComment(comment)))output.push(comment);i=end;continue;}
     if(profile.keywordLine){const keyword=profile.keywordLine.find(item=>keywordCommentStart(code,i,item));if(keyword){let end=i+keyword.length;while(end<code.length&&!/\r|\n/.test(code[end]))end+=1;if(preserveLicense&&isLicenseComment(code.slice(i,end)))output.push(code.slice(i,end));i=end;continue;}}
     output.push(code[i]);i+=1;
   }
