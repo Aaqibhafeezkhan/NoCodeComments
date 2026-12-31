@@ -78,6 +78,15 @@ export function detectLanguageByFilename(filename='', source=''){
     return 'objectivec';
   }
   const normalized=filename.toLowerCase().replaceAll('\\','/');const basename=normalized.split('/').pop();if(basename==='dockerfile'||basename.startsWith('dockerfile.'))return'dockerfile';if(basename==='makefile'||basename==='gnumakefile')return'makefile';if(basename==='cmakelists.txt')return'cmake';if(basename.startsWith('.env.'))return'dotenv';const extension=basename.includes('.')?basename.split('.').pop():'';if(aliases[extension])return aliases[extension];const direct=Object.entries(profiles).find(([,p])=>p.extensions.includes(extension));return direct?.[0]||'generic';}
+// A manually selected language that disagrees with a recognized filename.
+// Null when there is nothing to warn about: no filename (pasted source), no
+// explicit selection ('auto'), an unknown extension ('generic'), or a match.
+export function languageMismatch(filename, selected, source = '') {
+  if (!filename || !selected || selected === 'auto') return null;
+  const detected = detectLanguageByFilename(filename, source);
+  if (detected === 'generic' || detected === selected) return null;
+  return { detected, selected };
+}
 function mapShebangInterpreter(token){
   const name=token.replaceAll('\\','/').split('/').pop().toLowerCase();
   if(/^python(?:\d+(?:\.\d+)*)?$/.test(name))return'python';

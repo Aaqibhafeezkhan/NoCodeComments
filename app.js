@@ -1,8 +1,8 @@
 import { stripComments } from './src/comment-stripper.js';
-import { getProfiles, detectLanguageByContent, detectLanguageByFilename } from './src/languages.js';
+import { getProfiles, detectLanguageByContent, detectLanguageByFilename, languageMismatch } from './src/languages.js';
 import { renderAdditionalSnippets } from './src/test-snippets.js';
 
-const codeInput=document.querySelector('#codeInput');const output=document.querySelector('#outputCode');const languageSelect=document.querySelector('#languageSelect');const fileInput=document.querySelector('#fileInput');const fileName=document.querySelector('#fileName');const stats=document.querySelector('#stats');const whitespaceToggle=document.querySelector('#trimWhitespace');const wrapToggle=document.querySelector('#wrapText');const copyInputButton=document.querySelector('#copyInputButton');const copyButton=document.querySelector('#copyButton');const downloadButton=document.querySelector('#downloadButton');const swapButton=document.querySelector('#swapButton');const clearButton=document.querySelector('#clearButton');const themeButton=document.querySelector('#themeButton');const sampleButton=document.querySelector('#sampleButton');
+const codeInput=document.querySelector('#codeInput');const output=document.querySelector('#outputCode');const languageSelect=document.querySelector('#languageSelect');const fileInput=document.querySelector('#fileInput');const fileName=document.querySelector('#fileName');const stats=document.querySelector('#stats');const whitespaceToggle=document.querySelector('#trimWhitespace');const wrapToggle=document.querySelector('#wrapText');const copyInputButton=document.querySelector('#copyInputButton');const copyButton=document.querySelector('#copyButton');const downloadButton=document.querySelector('#downloadButton');const swapButton=document.querySelector('#swapButton');const clearButton=document.querySelector('#clearButton');const themeButton=document.querySelector('#themeButton');const sampleButton=document.querySelector('#sampleButton');const languageWarning=document.querySelector('#languageWarning');const useDetectedButton=document.querySelector('#useDetectedLanguage');
 
 const processingStatus = document.querySelector('#processingStatus');
 function announceProcessing(message) {
@@ -10,6 +10,10 @@ function announceProcessing(message) {
 }
 
 let currentFileName='';
+let pendingDetectedLanguage='';
+function languageName(id){return getProfiles().find(p=>p.id===id)?.name||id;}
+function hideLanguageWarning(){pendingDetectedLanguage='';languageWarning.hidden=true;languageWarning.textContent='';useDetectedButton.hidden=true;}
+function showLanguageWarning(mismatch){pendingDetectedLanguage=mismatch.detected;languageWarning.textContent=`This file looks like ${languageName(mismatch.detected)}, but ${languageName(mismatch.selected)} is selected. Keeping your selection.`;useDetectedButton.textContent=`Use ${languageName(mismatch.detected)}`;languageWarning.hidden=false;useDetectedButton.hidden=false;}
 function loadLanguages(){languageSelect.innerHTML='<option value="auto">Auto detect</option>'+getProfiles().filter(p=>p.id!=='generic').map(p=>`<option value="${p.id}">${p.name}</option>`).join('');}
 function lineCount(value){return value.length?value.split(/\r\n|\r|\n/).length:0;}
 function byteCount(value){return new Blob([value]).size;}
@@ -43,8 +47,15 @@ async function readFile(file) {
   }
   currentFileName = file.name;
   fileName.textContent = file.name;
-  const detected = detectLanguageByFilename(file.name, codeInput.value);
-  languageSelect.value = detected === 'generic' ? 'auto' : detected;
+  const mismatch = languageMismatch(file.name, languageSelect.value, codeInput.value);
+  if (mismatch) {
+    // Keep the explicit selection; only offer the detected profile.
+    showLanguageWarning(mismatch);
+  } else {
+    hideLanguageWarning();
+    const detected = detectLanguageByFilename(file.name, codeInput.value);
+    languageSelect.value = detected === 'generic' ? 'auto' : detected;
+  }
   process();
 }
 async function copyText(value, button, label) {
@@ -74,9 +85,9 @@ function savePreference(key, value) {
   }
 }
 function setWrap(){const value=wrapToggle.checked?'pre-wrap':'pre';codeInput.style.whiteSpace=value;output.style.whiteSpace=value;savePreference('ncc-wrap',String(wrapToggle.checked));}
-function swap(){cancelPendingRequest();requestId++;pendingRequest=null;const input=codeInput.value;codeInput.value=output.value;output.value=input;currentFileName='';fileName.textContent='No file selected';const selected=languageSelect.value;const language=selected==='auto'?detectLanguageByContent(codeInput.value):selected;updateStats(codeInput.value,output.value,language);announceProcessing('');}
-function clearAll(){codeInput.value='';output.value='';currentFileName='';fileName.textContent='No file selected';process();codeInput.focus();}
-function loadSample(){const sample='// Remove this comment\nconst endpoint = "https://example.com/api//users";\n\n/* Temporary value */\nconst message = "Keep // this string";\nconsole.log(message);';codeInput.value=sample;currentFileName='';fileName.textContent='Sample code';languageSelect.value='javascript';process();codeInput.focus();}
+function swap(){hideLanguageWarning();cancelPendingRequest();requestId++;pendingRequest=null;const input=codeInput.value;codeInput.value=output.value;output.value=input;currentFileName='';fileName.textContent='No file selected';const selected=languageSelect.value;const language=selected==='auto'?detectLanguageByContent(codeInput.value):selected;updateStats(codeInput.value,output.value,language);announceProcessing('');}
+function clearAll(){hideLanguageWarning();codeInput.value='';output.value='';currentFileName='';fileName.textContent='No file selected';process();codeInput.focus();}
+function loadSample(){const sample='// Remove this comment\nconst endpoint = "https://example.com/api//users";\n\n/* Temporary value */\nconst message = "Keep // this string";\nconsole.log(message);';codeInput.value=sample;currentFileName='';fileName.textContent='Sample code';hideLanguageWarning();languageSelect.value='javascript';process();codeInput.focus();}
 function downloadOutput(){const base=currentFileName?currentFileName.replace(/\.[^.]+$/,''):'code';const extension=currentFileName&&currentFileName.includes('.')?currentFileName.slice(currentFileName.lastIndexOf('.')):'.txt';const blob=new Blob([output.value],{type:'text/plain;charset=utf-8'});const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download=`${base}-stripped${extension}`;document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),0);}
 function toggleTheme(){const dark=document.body.classList.toggle('dark');themeButton.textContent=dark?'Light mode':'Dark mode';savePreference('ncc-theme',dark?'dark':'light');}
-loadLanguages();wrapToggle.checked=readPreference('ncc-wrap')!=='false';setWrap();if(readPreference('ncc-theme')==='dark'){document.body.classList.add('dark');themeButton.textContent='Light mode';}renderAdditionalSnippets();codeInput.addEventListener('input',process);languageSelect.addEventListener('change',process);whitespaceToggle.addEventListener('change',process);wrapToggle.addEventListener('change',setWrap);document.querySelector('#uploadButton').addEventListener('click',()=>fileInput.click());fileInput.addEventListener('change',e=>{const file=e.target.files?.[0];e.target.value='';if(file)readFile(file);});codeInput.addEventListener('dragover',e=>{e.preventDefault();codeInput.classList.add('drag');});codeInput.addEventListener('dragleave',()=>codeInput.classList.remove('drag'));codeInput.addEventListener('drop',e=>{e.preventDefault();codeInput.classList.remove('drag');const file=e.dataTransfer.files?.[0];if(file)readFile(file);});copyInputButton.addEventListener('click',()=>copyText(codeInput.value,copyInputButton,'Copied'));copyButton.addEventListener('click',()=>copyText(output.value,copyButton,'Copied'));downloadButton.addEventListener('click',downloadOutput);swapButton.addEventListener('click',swap);clearButton.addEventListener('click',clearAll);sampleButton.addEventListener('click',loadSample);themeButton.addEventListener('click',toggleTheme);codeInput.addEventListener('keydown',e=>{if(e.ctrlKey&&e.key==='Enter')process();if(e.ctrlKey&&e.shiftKey&&e.key.toLowerCase()==='s'){e.preventDefault();swap();}if(e.ctrlKey&&e.key.toLowerCase()==='d'){e.preventDefault();downloadOutput();}if(e.ctrlKey&&e.key.toLowerCase()==='l'){e.preventDefault();clearAll();}});process();
+loadLanguages();wrapToggle.checked=readPreference('ncc-wrap')!=='false';setWrap();if(readPreference('ncc-theme')==='dark'){document.body.classList.add('dark');themeButton.textContent='Light mode';}renderAdditionalSnippets();codeInput.addEventListener('input',()=>{hideLanguageWarning();process();});languageSelect.addEventListener('change',()=>{hideLanguageWarning();process();});useDetectedButton.addEventListener('click',()=>{if(!pendingDetectedLanguage)return;languageSelect.value=pendingDetectedLanguage;hideLanguageWarning();process();});whitespaceToggle.addEventListener('change',process);wrapToggle.addEventListener('change',setWrap);document.querySelector('#uploadButton').addEventListener('click',()=>fileInput.click());fileInput.addEventListener('change',e=>{const file=e.target.files?.[0];e.target.value='';if(file)readFile(file);});codeInput.addEventListener('dragover',e=>{e.preventDefault();codeInput.classList.add('drag');});codeInput.addEventListener('dragleave',()=>codeInput.classList.remove('drag'));codeInput.addEventListener('drop',e=>{e.preventDefault();codeInput.classList.remove('drag');const file=e.dataTransfer.files?.[0];if(file)readFile(file);});copyInputButton.addEventListener('click',()=>copyText(codeInput.value,copyInputButton,'Copied'));copyButton.addEventListener('click',()=>copyText(output.value,copyButton,'Copied'));downloadButton.addEventListener('click',downloadOutput);swapButton.addEventListener('click',swap);clearButton.addEventListener('click',clearAll);sampleButton.addEventListener('click',loadSample);themeButton.addEventListener('click',toggleTheme);codeInput.addEventListener('keydown',e=>{if(e.ctrlKey&&e.key==='Enter')process();if(e.ctrlKey&&e.shiftKey&&e.key.toLowerCase()==='s'){e.preventDefault();swap();}if(e.ctrlKey&&e.key.toLowerCase()==='d'){e.preventDefault();downloadOutput();}if(e.ctrlKey&&e.key.toLowerCase()==='l'){e.preventDefault();clearAll();}});process();
