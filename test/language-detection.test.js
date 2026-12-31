@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { detectLanguageByContent, detectLanguageByFilename } from '../src/languages.js';
+import { detectLanguageByContent, detectLanguageByFilename, languageMismatch } from '../src/languages.js';
 import { stripComments } from '../src/comment-stripper.js';
 
 test('dotenv recognizes environment filenames and leaves other dotfiles alone', () => {
@@ -117,6 +117,22 @@ test('env -S uses the interpreter, not an option value or a later argument', () 
   assert.equal(detectLanguageByContent('#!/usr/bin/env  -S  node --no-warnings\r\n'), 'javascript');
   assert.equal(detectLanguageByContent('#!/usr/bin/env -S -u node /usr/bin/python3.12 -u\n'), 'python');
   assert.equal(detectLanguageByContent('#!/usr/bin/env -S unknown node\n'), 'generic');
+});
+
+test('a manually selected language that disagrees with the filename is a mismatch', () => {
+  assert.deepEqual(languageMismatch('app.js', 'python'), { detected: 'javascript', selected: 'python' });
+  assert.deepEqual(languageMismatch('src/main.py', 'javascript'), { detected: 'python', selected: 'javascript' });
+  assert.deepEqual(languageMismatch('Dockerfile', 'shell'), { detected: 'dockerfile', selected: 'shell' });
+});
+
+test('matching, unknown, auto and pasted source are not mismatches', () => {
+  assert.equal(languageMismatch('app.js', 'javascript'), null);
+  assert.equal(languageMismatch('app.tsx', 'typescript'), null);
+  assert.equal(languageMismatch('notes.unknownext', 'python'), null);
+  assert.equal(languageMismatch('README', 'python'), null);
+  assert.equal(languageMismatch('app.js', 'auto'), null);
+  assert.equal(languageMismatch('', 'python'), null);
+  assert.equal(languageMismatch(null, 'python'), null);
 });
 
 test('Objective-C needs strong evidence in a shared .m file', () => {
