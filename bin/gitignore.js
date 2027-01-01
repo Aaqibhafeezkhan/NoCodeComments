@@ -20,6 +20,36 @@ function matches(tokens, values) {
   return index === tokens.length;
 }
 
+function matchesPath(tokens, values) {
+  const memo = new Map();
+
+  function visit(tokenIndex, valueIndex) {
+    const key = tokenIndex + ":" + valueIndex;
+    if (memo.has(key)) return memo.get(key);
+
+    let matched;
+    if (tokenIndex === tokens.length) {
+      matched = valueIndex === values.length;
+    } else if (tokens[tokenIndex] === "**") {
+      if (tokenIndex === tokens.length - 1) {
+        matched = valueIndex < values.length;
+      } else {
+        matched = visit(tokenIndex + 1, valueIndex)
+          || (valueIndex < values.length && visit(tokenIndex, valueIndex + 1));
+      }
+    } else {
+      matched = valueIndex < values.length
+        && tokens[tokenIndex](values[valueIndex])
+        && visit(tokenIndex + 1, valueIndex + 1);
+    }
+
+    memo.set(key, matched);
+    return matched;
+  }
+
+  return visit(0, 0);
+}
+
 function component(pattern) {
   const tokens = [];
   for (const [part] of pattern.matchAll(/\\.|\\$|\*+|\?|\[(?:[!^]?\])?(?:\\.|[^\]\\])+\]|./gu)) {
@@ -55,9 +85,7 @@ export function gitignoreRules(file, text) {
     // A slash at the start or in the middle anchors the rule to this file.
     const anchored = line.includes('/');
     const parts = line.replace(/^\//, '').split('/');
-    // "build/**" matches descendants, leaving build itself open to negation.
-    if (parts.at(-1) === '**') parts.push('*');
-    const tokens = parts.map(part => part === '**' ? '*' : component(part));
+    const tokens = parts.map(part => part === '**' ? '**' : component(part));
     rules.push({ file, offset, negate, directory, anchored, tokens });
   }
   return rules;
@@ -68,7 +96,7 @@ export function ignoredByGit(path, isDirectory, rules) {
     const rule = rules[i];
     if (rule.directory && !isDirectory) continue;
     const name = rule.anchored ? path.slice(rule.offset) : path.slice(path.lastIndexOf('/') + 1);
-    if (matches(rule.tokens, name.split('/'))) return rule.negate ? null : rule.file;
+    if (matchesPath(rule.tokens, name.split('/'))) return rule.negate ? null : rule.file;
   }
   return null;
 }

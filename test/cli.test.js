@@ -518,6 +518,7 @@ test('--respect-gitignore scopes nested rules and keeps ignored parents excluded
     'src/lib/.gitignore':'!keep.gen.js\n/local.js\n',
     'src/lib/keep.gen.js':'', 'src/keep.gen.js':'', 'src/lib/local.js':'',
     'src/lib/deep/local.js':'', 'src/lib/temp1.js':'', 'src/lib/deep/temp2.js':'',
+    'src/lib/deep/nested/temp3.js':'',
     'src/.cache/.gitignore':'!keep.js\n', 'src/.cache/keep.js':'', 'src/.hidden/show.js':'',
     'src/lib/.cache/drop.js':'', 'src/.cache.js':'',
   });
@@ -530,6 +531,9 @@ test('--respect-gitignore scopes nested rules and keeps ignored parents excluded
   const selected=rows.filter(([state])=>state==='selected').map(([,file])=>file);
   assert.deepEqual(selected,['.cache.js','.hidden/show.js','lib/deep/local.js','lib/keep.gen.js','lib/root.js','outside.js']);
   assert.match(result.stdout,/excluded\tlib\/local\.js\tignored by lib\/\.gitignore\n/);
+  assert.match(result.stdout,/excluded\tlib\/temp1\.js\tignored by \.gitignore\n/);
+  assert.match(result.stdout,/excluded\tlib\/deep\/temp2\.js\tignored by \.gitignore\n/);
+  assert.match(result.stdout,/excluded\tlib\/deep\/nested\/temp3\.js\tignored by \.gitignore\n/);
   assert.match(result.stdout,/excluded\t\.cache\/keep\.js\tignored by \.gitignore\n/);
   const check=command([...args,'--respect-gitignore','--check','--json'],root);
   assert.equal(check.status,0,check.stderr);
