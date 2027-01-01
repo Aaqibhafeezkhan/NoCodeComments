@@ -60,6 +60,7 @@ node bin/nocodecomments.js --dir ./src --output-dir ./stripped --include '**/*.j
 node bin/nocodecomments.js --dry-run --dir ./src --output-dir ./stripped
 node bin/nocodecomments.js --check --dir ./src
 node bin/nocodecomments.js --report --dir ./src
+node bin/nocodecomments.js --report --dir . --respect-gitignore
 node bin/nocodecomments.js --check --json --dir ./src
 node bin/nocodecomments.js --in-place input.js
 ```
@@ -69,6 +70,12 @@ Run `--list-languages` alone to see the IDs accepted by `--language`. Each row s
 A single file is written to a separate `.stripped` output by default; the original remains untouched. Directory mode preserves relative paths and never writes into the source directory. In-place mode is explicit, creates a sibling `.bak` backup, and refuses to replace a file if that backup already exists. File permissions and timestamps are retained where the platform supports them.
 
 Repeat `--include` and `--exclude` options to filter project scans. Excludes win over includes. Patterns support `*`, `?`, and `**`. Nested `.nocodecommentsignore` files may exclude paths and use `!` to re-include later entries within that ignore file. Symlinks are skipped and files containing NUL bytes are rejected as binary.
+
+Add `--respect-gitignore` to a directory scan to read `.gitignore` files from the scan root down. The CLI needs no Git installation. It skips these rules by default and never looks above `--dir` for them.
+
+For example, `build/` excludes that directory at any depth, while `/build/` applies only beside the ignore file. To keep one generated file, use `build/*` followed by `!build/keep.js`. With `build/`, Git excludes the parent directory, so a rule for the child cannot bring it back. The last matching rule wins, with nested files taking precedence over parent files.
+
+The CLI checks `--include` and `--exclude` first. An include cannot override an ignore rule. A `!` rule in `.gitignore` cannot override `--exclude` or your `.nocodecommentsignore` file. Use `--report` to see which rule file excluded each path.
 
 For stdin, use `nocodecomments --filename config.toml` to infer a profile without opening the named file. Do not combine this hint with a file argument or `--dir`.
 
