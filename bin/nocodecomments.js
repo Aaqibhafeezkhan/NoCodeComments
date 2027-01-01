@@ -2,6 +2,7 @@
 import { readFile, writeFile, mkdir, readdir, stat, lstat, chmod, copyFile, rename, unlink, utimes } from 'node:fs/promises';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { stripComments } from '../src/comment-stripper.js';
+import { gitignoreRules, ignoredByGit } from './gitignore.js';
 import { detectLanguageByFilename, detectLanguageByShebang, isKnownLanguage, listValidLanguageIds, profiles } from '../src/languages.js';
 
 const VERSION = '2.1.0';
@@ -25,6 +26,7 @@ Options:
       --include <pattern>     Include matching paths (repeatable)
       --exclude <pattern>     Exclude matching paths (repeatable)
       --ignore-file <name>    Ignore file name (default .nocodecommentsignore)
+      --respect-gitignore     Apply .gitignore rules within --dir
       --config <file>         Read a versioned JSON config
       --in-place              Replace one input file after creating a .bak backup
       --dry-run               Report planned files without writing output
@@ -56,6 +58,7 @@ function parseArgs(argv) {
     if (arg==='--check') { options.check=true; continue; }
     if (arg==='--fail-on-empty') { options.failOnEmpty=true; continue; }
     if (arg==='--report') { options.report=true; continue; }
+    if (arg==='--respect-gitignore') { options.respectGitignore=true; continue; }
     if (arg==='--json') { options.json=true; continue; }
     if (arg==='--preserve-license') { options.preserveLicense=true; continue; }
     if (arg==='--preserve-toolchain-directives') { options.preserveToolchainDirectives=true; continue; }
@@ -72,6 +75,7 @@ function parseArgs(argv) {
     options.input=arg;
   }
   if (options.filename && (options.input || options.dir)) throw new Error('--filename is only for stdin');
+  if (options.respectGitignore && !options.dir) throw new Error('--respect-gitignore requires --dir');
   if (options.check && (options.dryRun || options.inPlace)) {
     throw new Error('--check cannot be combined with --dry-run or --in-place');
   }
@@ -158,15 +162,26 @@ function mergeOptions(cli, config) {
   return merged;
 }
 
-async function walk(root, current=root, results=[], symlinks=[]) {
-  const entries=await readdir(current,{withFileTypes:true});
-  for(const entry of entries) {
-    const full=join(current,entry.name);
-    if(entry.isSymbolicLink()) { symlinks.push(full); continue; }
-    if(entry.isDirectory()) await walk(root,full,results,symlinks);
-    else if(entry.isFile()) results.push(full);
+async function walk(root, options) {
+  const files=[], symlinks=[];
+  async function visit(current, rules, ignoredParent) {
+    const entries=await readdir(current,{withFileTypes:true});
+    if(options.respectGitignore && !ignoredParent && entries.some(entry=>entry.name==='.gitignore' && entry.isFile())) {
+      const file=join(current,'.gitignore');
+      rules=rules.concat(gitignoreRules(relativeName(root,file),await readFile(file,'utf8')));
+    }
+    for(const entry of entries) {
+      const full=join(current,entry.name);
+      if(entry.isSymbolicLink()) { symlinks.push(full); continue; }
+      // Still list skipped paths for --report and --json. A child rule cannot
+      // re-include anything under an excluded parent directory.
+      const gitIgnore=ignoredParent ?? (rules.length ? ignoredByGit(relativeName(root,full),entry.isDirectory(),rules) : null);
+      if(entry.isDirectory()) await visit(full,rules,gitIgnore);
+      else if(entry.isFile()) files.push({file:full,gitIgnore});
+    }
   }
-  return results;
+  await visit(root,[],null);
+  return {files,symlinks};
 }
 
 async function readIgnoreRules(root, filePath, ignoreName) {
@@ -274,13 +289,16 @@ function createReport() {
 }
 
 // Returns why a directory scan passes over a file, or null when it is selected.
-async function exclusionReason(file, relativePath, root, language, options) {
+async function exclusionReason(file, relativePath, root, language, options, gitIgnore) {
   if(options.include.length&&!matchesAny(relativePath,options.include)) return 'does not match --include';
   const excluded=options.exclude.find(pattern=>matchesAny(relativePath,[pattern]));
   if(excluded!==undefined) return `matches --exclude ${excluded}`;
-  const rules=await readIgnoreRules(root,file,options.ignoreFile);
-  const ignoreFile=ignoredBy(file,root,rules);
-  if(ignoreFile) return `ignored by ${relativeName(root,ignoreFile)}`;
+  if(gitIgnore) return `ignored by ${gitIgnore}`;
+  if(!options.respectGitignore || options.ignoreFile!=='.gitignore') {
+    const rules=await readIgnoreRules(root,file,options.ignoreFile);
+    const ignoreFile=ignoredBy(file,root,rules);
+    if(ignoreFile) return `ignored by ${relativeName(root,ignoreFile)}`;
+  }
   // Detect dotenv for explicit files without adding secrets to bulk output by default.
   if(!options.language&&language==='dotenv') return 'dotenv files need --language dotenv';
   return language==='generic'?'unsupported file type':null;
@@ -292,12 +310,12 @@ function relativeName(root, file) {
 
 // Lists each file of a directory once, in path order. It reads ignore files, never the sources.
 async function reportSelection(root, options) {
-  const symlinks=[];
+  const {files,symlinks}=await walk(root,options);
   const rows=[];
-  for(const file of await walk(root,root,[],symlinks)) {
+  for(const {file,gitIgnore} of files) {
     const name=relativeName(root,file);
     const language=options.language||detectLanguageByFilename(file);
-    rows.push({ name, language, reason:await exclusionReason(file,name,root,language,options) });
+    rows.push({ name, language, reason:await exclusionReason(file,name,root,language,options,gitIgnore) });
   }
   for(const link of symlinks) rows.push({ name:relativeName(root,link), reason:'symbolic link' });
   rows.sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0);
@@ -385,13 +403,13 @@ async function run(report) {
       if (destinationRoot && (destinationRoot === sourceRoot || destinationRoot.startsWith(sourceRoot + sep))) {
         throw new Error('The output directory must be separate from the source directory');
       }
-      const paths=await walk(sourceRoot);
+      const {files}=await walk(sourceRoot,options);
       let exitCode=EXIT.success;
       let processed=0, failed=0;
-      for(const file of paths) {
+      for(const {file,gitIgnore} of files) {
         const relativePath=relativeName(sourceRoot,file);
         const language=options.language||detectLanguageByFilename(file);
-        if(await exclusionReason(file,relativePath,sourceRoot,language,options)) {
+        if(await exclusionReason(file,relativePath,sourceRoot,language,options,gitIgnore)) {
           report.skipped(relativePath);
           continue;
         }
@@ -406,7 +424,7 @@ async function run(report) {
           report.failed(relativePath,errorCode(error),error);
         }
       }
-      const skipped=paths.length-processed-failed;
+      const skipped=files.length-processed-failed;
       report.note(`Processed: ${processed}, skipped: ${skipped}, failed: ${failed}\n`);
       if (options.failOnEmpty && processed + failed === 0) {
         report.note('No supported files matched the directory/check filters.\n');

@@ -510,6 +510,65 @@ async function tree(root, files) {
   }
 }
 
+test('--respect-gitignore scopes nested rules and keeps ignored parents excluded',async()=>fixture(async root=>{
+  await tree(root,{
+    '.gitignore':'outside.js\n',
+    'src/.gitignore':'/root.js\n*.gen.js\n.cache/\n!.cache/keep.js\nlib/**/temp?.js\n',
+    'src/root.js':'', 'src/lib/root.js':'', 'src/outside.js':'',
+    'src/lib/.gitignore':'!keep.gen.js\n/local.js\n',
+    'src/lib/keep.gen.js':'', 'src/keep.gen.js':'', 'src/lib/local.js':'',
+    'src/lib/deep/local.js':'', 'src/lib/temp1.js':'', 'src/lib/deep/temp2.js':'',
+    'src/.cache/.gitignore':'!keep.js\n', 'src/.cache/keep.js':'', 'src/.hidden/show.js':'',
+    'src/lib/.cache/drop.js':'', 'src/.cache.js':'',
+  });
+  const args=['--dir','src','--include','**/*.js'];
+  const defaults=command([...args,'--report'],root);
+  assert.match(defaults.stdout,/selected\troot\.js\tjavascript/);
+  const result=command([...args,'--respect-gitignore','--report'],root);
+  assert.equal(result.status,0,result.stderr);
+  const rows=result.stdout.trimEnd().split('\n').map(line=>line.split('\t'));
+  const selected=rows.filter(([state])=>state==='selected').map(([,file])=>file);
+  assert.deepEqual(selected,['.cache.js','.hidden/show.js','lib/deep/local.js','lib/keep.gen.js','lib/root.js','outside.js']);
+  assert.match(result.stdout,/excluded\tlib\/local\.js\tignored by lib\/\.gitignore\n/);
+  assert.match(result.stdout,/excluded\t\.cache\/keep\.js\tignored by \.gitignore\n/);
+  const check=command([...args,'--respect-gitignore','--check','--json'],root);
+  assert.equal(check.status,0,check.stderr);
+  const summary=JSON.parse(check.stdout);
+  assert.deepEqual(summary.checkedFiles.sort(),selected);
+  assert.ok(summary.skippedFiles.includes('lib/.cache/drop.js'));
+}));
+
+test('--respect-gitignore distinguishes a directory from its contents and handles escaped names',async()=>fixture(async root=>{
+  await tree(root,{
+    'src/.gitignore':'# comment\r\nbuild/**\r\n!build/keep.js\r\nleaf.js/\r\n\\!draft.js\r\n\\#demo.js\r\npart[1-3].js\r\n',
+    'src/build/keep.js':'', 'src/build/drop.js':'', 'src/build/sub/keep.js':'',
+    'src/leaf.js':'', 'src/lib/leaf.js/child.js':'', 'src/!draft.js':'', 'src/#demo.js':'',
+    'src/part2.js':'', 'src/part4.js':'',
+  });
+  const result=command(['--check','--dir','src','--include','**/*.js','--respect-gitignore','--json'],root);
+  assert.equal(result.status,0,result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout).checkedFiles.sort(),['build/keep.js','leaf.js','part4.js']);
+}));
+
+test('--respect-gitignore keeps explicit filters and the CLI ignore file in force',async()=>fixture(async root=>{
+  await tree(root,{
+    'src/.gitignore':'*.js\n!keep*.js\n!blocked.js\n!style.css\n',
+    'src/.nocodecommentsignore':'blocked.js\n!ignored.js\n',
+    'src/keep.js':'let n = 1;// note\n', 'src/keep-out.js':'', 'src/blocked.js':'',
+    'src/ignored.js':'\0', 'src/style.css':'',
+  });
+  const args=['--dir','src','--respect-gitignore','--include','*.js','--exclude','keep-out.js'];
+  const report=command([...args,'--report'],root);
+  assert.match(report.stdout,/keep-out\.js\tmatches --exclude keep-out\.js/);
+  assert.match(report.stdout,/style\.css\tdoes not match --include/);
+  assert.match(report.stdout,/blocked\.js\tignored by \.nocodecommentsignore/);
+  const result=command([...args,'--output-dir','out'],root);
+  assert.equal(result.status,0,result.stderr);
+  assert.deepEqual(await readdir(join(root,'out')),['keep.js']);
+  assert.equal(await readFile(join(root,'out/keep.js'),'utf8'),'let n = 1;\n');
+  assert.equal(command(['--respect-gitignore','src/keep.js'],root).status,2);
+}));
+
 test('--report lists selected files and why the others are excluded, without reading or writing them',async()=>fixture(async root=>{
   await tree(root,{
     'src/a b.js':'// note\n', 'src/z.ts':'// note\n', 'src/both.gen.js':'// note\n', 'src/binary.js':'\0', 'src/logo.png':'x', 'src/.env':'KEY=1\n',
