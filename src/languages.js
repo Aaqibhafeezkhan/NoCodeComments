@@ -59,6 +59,7 @@ const profiles = {
   d:{nestedBlock:'/+',name:'D',extensions:['d'],line:['//'],block:[['/*','*/'],['/+','+/']],strings:['"',"'"]},
   solidity:{name:'Solidity',extensions:['sol'],line:['//'],block:[['/*','*/']],strings:['"',"'"]},
   hcl:{name:'HCL/Terraform',hclTemplates:true,extensions:['tf','tfvars','tofu','hcl'],line:['#','//'],block:[['/*','*/']],strings:['"']},
+  nginx:{name:'Nginx',extensions:[],line:['#'],block:[],strings:['"',"'"]},
   json:{name:'JSONC',extensions:['jsonc'],line:['//'],block:[['/*','*/']],strings:['"']},
   vb:{name:'Visual Basic',extensions:['vb','vbs','bas'],line:["'"],block:[],strings:['"'],keywordLine:['REM']},
   batch:{name:'Batch',extensions:['bat','cmd'],line:['::'],block:[],strings:['"'],keywordLine:['REM']},
@@ -77,7 +78,7 @@ export function detectLanguageByFilename(filename='', source=''){
   if (/\.m$/i.test(filename) && /^[ \t]*(?:#\s*import[ \t]+[<"]|@(?:implementation|interface|protocol)\s+[A-Za-z_])/m.test(source)) {
     return 'objectivec';
   }
-  const normalized=filename.toLowerCase().replaceAll('\\','/');const basename=normalized.split('/').pop();if(basename==='dockerfile'||basename.startsWith('dockerfile.'))return'dockerfile';if(basename==='makefile'||basename==='gnumakefile')return'makefile';if(basename==='cmakelists.txt')return'cmake';if(basename.startsWith('.env.'))return'dotenv';const extension=basename.includes('.')?basename.split('.').pop():'';if(aliases[extension])return aliases[extension];const direct=Object.entries(profiles).find(([,p])=>p.extensions.includes(extension));return direct?.[0]||'generic';}
+  const normalized=filename.toLowerCase().replaceAll('\\','/');const basename=normalized.split('/').pop();if(basename==='dockerfile'||basename.startsWith('dockerfile.'))return'dockerfile';if(basename==='makefile'||basename==='gnumakefile')return'makefile';if(basename==='cmakelists.txt')return'cmake';if(basename==='nginx.conf')return'nginx';if(basename.startsWith('.env.'))return'dotenv';const extension=basename.includes('.')?basename.split('.').pop():'';if(aliases[extension])return aliases[extension];const direct=Object.entries(profiles).find(([,p])=>p.extensions.includes(extension));return direct?.[0]||'generic';}
 // A manually selected language that disagrees with a recognized filename.
 // Null when there is nothing to warn about: no filename (pasted source), no
 // explicit selection ('auto'), an unknown extension ('generic'), or a match.
