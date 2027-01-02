@@ -125,6 +125,8 @@ The reusable transformation function is `stripComments(code, language, options)`
 
 The `dotenv` profile recognizes `.env` and names such as `.env.production`. It removes full-line comments and trailing comments after quoted values or whitespace. In bare values, it keeps attached hashes such as `URL=https://example.test/#intro`. It never expands variables. To avoid copying secrets, directory scans skip automatically detected dotenv files. To process them explicitly, use `--language dotenv --include '**/.env*'` with your directory options.
 
+The `systemd` profile detects `.service`, `.timer`, `.socket`, `.target`, `.mount` and `.path` unit files. It removes full-line `#` and `;` comments (preserving leading indentation and line endings) while keeping inline markers, quoted values and backslash-continued lines intact.
+
 The `go` profile keeps lines that instruct the Go tools: `//go:` directives such as `//go:build` and `//go:embed`, and `// +build` lines where Go reads them. It removes every other comment, including `//line`, `//export` and the C code above `import "C"`.
 
 The `javascript`, `typescript` and `css` profiles keep valid `sourceMappingURL` comments so generated files retain their source-map references.

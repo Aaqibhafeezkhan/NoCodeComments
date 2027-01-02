@@ -27,6 +27,7 @@ const profiles = {
   rmarkdown:{name:'R Markdown',rMarkdown:true,extensions:['rmd'],line:[],block:[],strings:[]},
   dotenv:{name:'Dotenv',extensions:['env'],line:['#'],block:[],strings:['"',"'"]},
   ini:{name:'INI',extensions:['ini','cfg'],line:['#',';'],block:[],strings:['"',"'"],wholeLineComments:true},
+  systemd:{name:'systemd',extensions:['service','timer','socket','target','mount','path'],line:['#',';'],block:[],strings:['"',"'"],wholeLineComments:true,continuationAwareWholeLineComments:true},
   cmake:{name:'CMake',cmake:true,extensions:['cmake'],line:['#'],block:[],strings:['"']},
   makefile:{name:'Makefile',makefile:true,extensions:['mk'],line:['#'],block:[],strings:[]},
   gitignore:{name:'Git ignore',extensions:['gitignore'],line:['#'],block:[],strings:[],wholeLineComments:true},
