@@ -129,6 +129,8 @@ The `systemd` profile detects `.service`, `.timer`, `.socket`, `.target`, `.moun
 
 The `go` profile keeps lines that instruct the Go tools: `//go:` directives such as `//go:build` and `//go:embed`, and `// +build` lines where Go reads them. It removes every other comment, including `//line`, `//export` and the C code above `import "C"`.
 
+The `nginx` profile removes `#` comments while preserving `#` inside single- and double-quoted directive values. It matches `nginx.conf` automatically and is selectable explicitly with `--language nginx`, without treating arbitrary `.conf` files as Nginx configs.
+
 The `javascript`, `typescript` and `css` profiles keep valid `sourceMappingURL` comments so generated files retain their source-map references.
 
 The scanner is lexical, not a full parser or AST transformer. It does not compile, execute or guarantee syntactic validity of transformed code. Language dialects and context-sensitive grammar can require more sophisticated parsing. See [Java and C# string handling](docs/java-csharp-string-handling.md) for the supported literal forms and interpolation limitations. Unknown languages use a best-effort generic profile; select the language explicitly when accuracy matters.
